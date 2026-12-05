@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "actual_AppImage": true,
+  "clean_PATH": true,
+  "HEVC_Main10": true,
+  "audio": true,
+  "Polish_SRT": true,
+  "unicode_paths": true,
+  "bundled_FFmpeg_commands": 1,
+  "physical_QSV_tested": false
+}

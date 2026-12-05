@@ -1,0 +1,58 @@
+{
+  "unit_tests": 6,
+  "functional": [
+    {
+      "name": "real CPU fallback HEVC8",
+      "probe": {
+        "profile": "Main",
+        "width": 256,
+        "height": 144,
+        "pix_fmt": "yuv420p",
+        "nb_frames": "30"
+      },
+      "encoder": {
+        "type": "encoder",
+        "index": 0,
+        "label": "CPU: libx265, 8-bit",
+        "gpu": false,
+        "codec": "libx265",
+        "depth": 8,
+        "reason": "Quick Sync niedostępny — Auto wybiera CPU. nknown error occurred)\n[vf#0:0 @ 0x556bd68e2e40] Terminating thread with return code -1313558101 (Unknown error occurred)\n[vost#0:0/hevc_qsv @ 0x556bd68e2140] Encoder thread received EOF\n[vost#0:0/hevc_qsv @ 0x556bd68e2140] Could not open encoder before EOF\n[vist#0:0/wrapped_avframe @ 0x556bd68e1880] [dec:wrapped_avframe @ 0x556bd68e3ec0] Decoder returned EOF, finishing\n[vost#0:0/hevc_qsv @ 0x556bd68e2140] Task finished with error code: -22 (Invalid argument)\n[vost#0:0/hevc_qsv @ 0x556bd68e2140] Terminating thread with return code -22 (Invalid argument)\n[vist#0:0/wrapped_avframe @ 0x556bd68e1880] [dec:wrapped_avframe @ 0x556bd68e3ec0] Terminating thread with return code 0 (success)\n[vist#0:0/wrapped_avframe @ 0x556bd68e1880] All consumers of this stream are done\n[in#0/lavfi @ 0x556bd68c4140] All consumers are done\n[in#0/lavfi @ 0x556bd68c4140] Terminating thread with return code 0 (success)\n[out#0/null @ 0x556bd68e1a00] Nothing was written into output file, because at least one of its streams received no packets.\nframe=    0 fps=0.0 q=0.0 Lsize=       0KiB time=N/A bitrate=N/A speed=N/A    \n[in#0/lavfi @ 0x556bd68c4140] Input file #0 (testsrc2=size=320x192:rate=25):\n[in#0/lavfi @ 0x556bd68c4140]   Input stream #0:0 (video): 19 packets read (8360 bytes); 10 frames decoded; 0 decode errors; \n[in#0/lavfi @ 0x556bd68c4140]   Total: 19 packets (8360 bytes) demuxed\nConversion failed!",
+        "passes": 1
+      }
+    },
+    {
+      "name": "real CPU fallback HEVC10",
+      "probe": {
+        "profile": "Main 10",
+        "width": 256,
+        "height": 144,
+        "pix_fmt": "yuv420p10le",
+        "nb_frames": "30"
+      },
+      "encoder": {
+        "type": "encoder",
+        "index": 0,
+        "label": "CPU: libx265, 10-bit",
+        "gpu": false,
+        "codec": "libx265",
+        "depth": 10,
+        "reason": "Quick Sync niedostępny — Auto wybiera CPU. nknown error occurred)\n[vf#0:0 @ 0x55f540e8de40] Terminating thread with return code -1313558101 (Unknown error occurred)\n[vost#0:0/hevc_qsv @ 0x55f540e8d140] Encoder thread received EOF\n[vost#0:0/hevc_qsv @ 0x55f540e8d140] Could not open encoder before EOF\n[vist#0:0/wrapped_avframe @ 0x55f540e8c880] [dec:wrapped_avframe @ 0x55f540e8eec0] Decoder returned EOF, finishing\n[vost#0:0/hevc_qsv @ 0x55f540e8d140] Task finished with error code: -22 (Invalid argument)\n[vost#0:0/hevc_qsv @ 0x55f540e8d140] Terminating thread with return code -22 (Invalid argument)\n[vist#0:0/wrapped_avframe @ 0x55f540e8c880] [dec:wrapped_avframe @ 0x55f540e8eec0] Terminating thread with return code 0 (success)\n[vist#0:0/wrapped_avframe @ 0x55f540e8c880] All consumers of this stream are done\n[in#0/lavfi @ 0x55f540e6f140] All consumers are done\n[in#0/lavfi @ 0x55f540e6f140] Terminating thread with return code 0 (success)\n[out#0/null @ 0x55f540e8ca00] Nothing was written into output file, because at least one of its streams received no packets.\nframe=    0 fps=0.0 q=0.0 Lsize=       0KiB time=N/A bitrate=N/A speed=N/A    \n[in#0/lavfi @ 0x55f540e6f140] Input file #0 (testsrc2=size=320x192:rate=25):\n[in#0/lavfi @ 0x55f540e6f140]   Input stream #0:0 (video): 19 packets read (8360 bytes); 10 frames decoded; 0 decode errors; \n[in#0/lavfi @ 0x55f540e6f140]   Total: 19 packets (8360 bytes) demuxed\nConversion failed!",
+        "passes": 1
+      }
+    },
+    {
+      "name": "explicit QSV unavailable",
+      "correctly_failed": true
+    },
+    {
+      "name": "simulated probe success / real QSV failure",
+      "CPU_retry_completed": true
+    },
+    {
+      "name": "explicit QSV runtime error",
+      "no_silent_CPU_fallback": true
+    }
+  ],
+  "physical_QSV_tested": false
+}

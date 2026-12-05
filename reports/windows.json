@@ -1,0 +1,7 @@
+{
+  "ok": true,
+  "PE64_GUI": true,
+  "payload_files_verified": 1808,
+  "embedded_CAB_SHA256": "66fabd02042ad634644454beaa603bcbd892094f95d417e1409f1ea76e812430",
+  "native_windows_executed": false
+}

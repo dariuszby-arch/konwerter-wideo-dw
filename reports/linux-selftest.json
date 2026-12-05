@@ -1,0 +1,325 @@
+{
+  "ok": true,
+  "version": "2.6.18 GPU FIX2",
+  "frozen": true,
+  "checks": [
+    "Python, Tcl/Tk i osadzone ikony",
+    "Natywne przeciąganie plików — TkDnD 2.10.3",
+    "FFmpeg i FFprobe wewnątrz pakietu",
+    "Wbudowana instrukcja HTML offline",
+    "Wiele plików: spacje, polskie litery i klamry",
+    "Foldery i listy TXT z filtrami",
+    "Wykrywanie czarnych pasów w pięciu fragmentach",
+    "Zapisane profile i różne parametry filmów w jednej kolejce",
+    "Proces konwersji bez konsoli i postęp JSON",
+    "Kolejka dwóch filmów",
+    "Kodowanie dwuprzebiegowe i CRF",
+    "Szczegółowy postęp każdego filmu",
+    "Filtry delogo i crop",
+    "Weryfikacja gotowych plików",
+    "Wiele ścieżek audio i napisów; języki, profil i ścieżka domyślna",
+    "MKV: tylko wybrane audio i SRT wewnątrz pliku, dwa przebiegi",
+    "Eksport SRT i ASS z MKV do osobnych SRT UTF-8, ochrona istniejących plików",
+    "Zewnętrzne SRT Windows-1250 wewnątrz MKV: dwa przebiegi, CRF, próbka i czasy",
+    "Regresja SRT z GUI: dodanie, zapis i ponowne otwarcie wyboru; CRF zachowuje wewnętrzne i zewnętrzne napisy mimo istniejącego wcześniejszego MKV",
+    "Regresja nazw wyników: identyczne zadanie jest pomijane, edycja treści SRT daje nowy MKV, poprzednie wyniki pozostają nienaruszone",
+    "Dwa zewnętrzne SRT z GUI: Windows-1250 i UTF-8, wyłączenie napisów wbudowanych, języki i treść w pełnym kodowaniu dwuprzebiegowym",
+    "MP4 z GUI: wbudowane i zewnętrzne SRT razem jako mov_text, polskie znaki, pełna treść w CRF i dwóch przebiegach, zachowanie wybranego kontenera",
+    "MP4 z wycięciami i zewnętrznym SRT: dwa przebiegi, obie ścieżki napisów i sprawdzone czasy po wspólnym montażu",
+    "Pusta wybrana ścieżka zewnętrzna w MP4/MOV/MKV: CRF i dwa przebiegi, kolejność, język, nazwa i domyślność; brak sztucznego tekstu",
+    "MP4: jedyna zaznaczona ścieżka zewnętrznego SRT pozostaje dostępna również przy zerowej liczbie dialogów w próbce",
+    "MP4 po wycięciach: puste ścieżki wbudowane i zewnętrzne pozostają w kontenerze, usunięte dialogi nie są przywracane",
+    "Zachowanie wyboru SRT: zaznaczone puste ścieżki są zachowane, odznaczone pomijane; oryginały filmu i napisów pozostają nienaruszone",
+    "Eksport SRT: wbudowane, UTF-8 i Windows-1250; wspólne cięcia, nakładanie, podział granic i polskie litery",
+    "Eksport samych zewnętrznych SRT: wybór wielu plików, opcjonalne cięcia / formatowanie, pomijanie i zastępowanie kopii",
+    "Ochrona oryginałów SRT: kolizja także przy zastępowaniu, anulowanie, odznaczone pliki i brak pustych wyników",
+    "Okno Eksportuj tylko SRT: wspólna lista, bezpośrednie dodawanie pliku, eksport zewnętrzny bez wbudowanych i przełącznik cięć",
+    "TS: libzvbi, strona 777, polskie znaki UTF-8 i czasy względem filmu",
+    "TS: inne strony, pusta strona i ochrona istniejącego SRT",
+    "Teletekst: przełączniki korekty polskich znaków i plansz 777",
+    "MKV: teletekst i zewnętrzny SRT razem, dwa przebiegi, CRF, próbka, profile",
+    "Teletekst DVB: rzeczywisty deskryptor pol,pol; poprawny kod pol, deduplikacja i zachowanie odrębnych języków",
+    "GUI: sam teletekst pol,pol, strona 777, przycisk Zapisz i zamknij, zapis i ponowny odczyt kolejki",
+    "Teletekst pol,pol automatycznie w wyniku: sam_MP4; kontrola obecności ścieżki, języka i treści",
+    "Teletekst pol,pol automatycznie w wyniku: sam_MKV; kontrola obecności ścieżki, języka i treści",
+    "Teletekst pol,pol automatycznie w wyniku: oba_MP4; kontrola obecności ścieżki, języka i treści",
+    "Teletekst pol,pol automatycznie w wyniku: oba_MKV; kontrola obecności ścieżki, języka i treści",
+    "Teletekst pol,pol automatycznie w wyniku: pusty_MP4; kontrola obecności ścieżki, języka i treści",
+    "Teletekst pol,pol automatycznie w wyniku: strona778; kontrola obecności ścieżki, języka i treści",
+    "Wyniki: nowo zaznaczony teletekst / inna strona ma odrębną nazwę; wcześniejszy film chroniony, identyczne zadanie nadal pomijane",
+    "Teletekst pol,pol: samodzielny eksport strony 777 UTF-8 i ochrona oryginału TS",
+    "Kontrola TS: pełne dekodowanie obrazu i wielu ścieżek audio, raport bez automatycznego wycinania",
+    "Kontrola TS: wykrycie uszkodzonych pakietów, propozycje odznaczone i anulowanie",
+    "Samodzielny eksport SRT UTF-8: wycięcia, uwagi do tekstu, usunięte dialogi i czyszczenie HTML / ASS",
+    "Uszkodzony TS: konwersja zatwierdzonych wycięć i ponowne dekodowanie gotowego obrazu / audio bez błędów",
+    "Wycięcia TS: wspólna oś obrazu, dwóch audio i dwóch napisów; 2-pass, CRF, próbka i ochrona źródła",
+    "Montaż: indeks rzeczywistych klatek VFR, dokładne granice, nawigacja i cache",
+    "Montaż: wspólna mapa czasu, wiele cięć, SRT, lokalna korekta ≤1000 ms i historia kolejki",
+    "Montaż: finalny H.264 w dwóch przebiegach i H.265 CRF, bez pośrednich fragmentów",
+    "Montaż: dokładna liczba i PTS klatek na złączeniach, dwie ścieżki audio, wewnętrzny i zewnętrzny SRT",
+    "Naprawa bez skracania czasu: próbka VFR, bez powielania brakujących klatek",
+    "Odtwarzacz: dekodowanie obrazu i audio oraz podgląd złączenia; urządzenie testowe NULL",
+    "Montaż: ochrona filmu/SRT oraz odrzucanie nieaktualnych cięć",
+    "Audio po cięciach: matroska, 1 przebieg(i), niezerowy początek obrazu, normalizacja, dwa audio 48/44,1 kHz, 508 klatek i impulsy bez przesunięć; SRT wewnętrzny i zewnętrzny",
+    "Audio po cięciach: matroska, 2 przebieg(i), niezerowy początek obrazu, normalizacja, dwa audio 48/44,1 kHz, 508 klatek i impulsy bez przesunięć; SRT wewnętrzny i zewnętrzny",
+    "Audio po cięciach: mp4, 1 przebieg(i), niezerowy początek obrazu, normalizacja, dwa audio 48/44,1 kHz, 508 klatek i impulsy bez przesunięć; SRT wewnętrzny i zewnętrzny",
+    "Audio po cięciach: mp4, 2 przebieg(i), niezerowy początek obrazu, normalizacja, dwa audio 48/44,1 kHz, 508 klatek i impulsy bez przesunięć; SRT wewnętrzny i zewnętrzny",
+    "Kontrola audio nadal odrzuca celowo usunięte próbki i wskazuje położenie / długość przerwy; oryginały chronione",
+    "Interfejs montażu: indeks, nawigacja VFR, Cofnij/Ponów, pola tekstowe i trwałość kolejki",
+    "Czas Od–Do: wpis GG:MM:SS.mmm, przecinek, dodawanie i zmiana bloku oraz walidacja zakresu",
+    "Podgląd online: obrazy podczas przeciągania, ruch trójkąta, stała oś i dokładna klatka po puszczeniu",
+    "Płynność: nieblokujący wątek okna, jeden dekoder, bufor klatek i zastępowanie nieaktualnych żądań",
+    "Dokładność podglądu: porównanie obrazu piksel po pikselu dla VFR, TS, MKV z pre-roll AAC i czasu po dwóch godzinach filmu",
+    "Strzałki: rzeczywiste klatki VFR, 0 bez pomijania, ustawiany skok, Shift/Ctrl i brak dodatkowego kroku Scale",
+    "Podgląd Przed / Po: pełna rozdzielczość klatek VFR trafia do skalowania; zgodne czasy i numery sąsiadów",
+    "Montaż: przyciski Zaznacz A / Zaznacz B pod osią, dokładne klatki i pola Od/Do, dodanie bloku oraz widoczna lista i zapis w oknie 920×640",
+    "Precyzja reklam: poprzednia / bieżąca / następna klatka, liczniki, klik miniatury i dokładne znaczniki Od / Do",
+    "Ustawienie skoku: zapamiętanie przy zamykaniu i odtworzenie w kolejnym edytorze, poza parametrami kodowania",
+    "Jakość podglądu: drobne szczegóły bez bloków, Lanczos, zmiana rozmiaru okna i czytelny wariant .py bez Pillow",
+    "Indeksowanie: ETA po rozgrzaniu, wygładzanie szybkości, nieznana / błędna długość i brak fałszywego czasu przy zatrzymaniu danych",
+    "Indeksowanie rzeczywistego VFR: postęp, etap zapisu, odczyt cache bez FFprobe i anulowanie z zachowaniem poprawnego indeksu / oryginału",
+    "Okno Montaż i analiza: animacja startu, procent i ETA z wątku, zatrzymanie po końcu / błędzie oraz widoczna lista i zapis na ekranie laptopa",
+    "Regresja granic 30 fps: cztery cięcia, B-frames, analiza fast / wynik slow, pełne dwa przebiegi i napisy MP4",
+    "Regresja granic 30000/1001 fps: cztery cięcia, B-frames, analiza fast / wynik slow, pełne dwa przebiegi i napisy MP4",
+    "Regresja próbki: granica 1/30 sekundy, wspólne cięcia i dokładnie 108 klatek w dwóch przebiegach",
+    "Ochrona wyniku: faktyczny brak jednej klatki nadal blokuje status Gotowe, a ukończony plik zostaje do sprawdzenia",
+    "Zakres 01:10–01:50 z 3h: rzeczywiście ograniczony odczyt, PTS, postęp 40 minut, cache zależny od zakresu i anulowanie",
+    "SRT: wspólna mapa zakresu i dokładnych cięć, usunięcie wpisów poza zakresem, skrócenie granic, przesunięcie czasów i osobny eksport",
+    "Zakres / montaż: crf, B-frames, dwie ścieżki audio, SRT wewnętrzny i zewnętrzny, kontrola liczby klatek i PTS wyniku",
+    "Zakres / montaż: dwa_przebiegi, B-frames, dwie ścieżki audio, SRT wewnętrzny i zewnętrzny, kontrola liczby klatek i PTS wyniku",
+    "Zakres / montaż: bez_ciec, B-frames, dwie ścieżki audio, SRT wewnętrzny i zewnętrzny, kontrola liczby klatek i PTS wyniku",
+    "Zakres / montaż: probka, B-frames, dwie ścieżki audio, SRT wewnętrzny i zewnętrzny, kontrola liczby klatek i PTS wyniku",
+    "Zakres / montaż: ts_zegar, B-frames, dwie ścieżki audio, zewnętrzny SRT, kontrola liczby klatek i PTS wyniku",
+    "Okno zakresu bez pełnego indeksu; edytor ograniczony do fragmentu, czas oryginału i lokalny, Home/End, anulowanie bez zmiany kolejki",
+    "Windows / CP1250: pełny test zakresu, eksportu SRT i konwersji odczytuje UTF-8 jawnie; polskie litery nie powodują fałszywego błędu",
+    "Cache: pełny indeks → fragment i ponowny odczyt po dokładnych granicach klatek; FFprobe celowo niedostępny",
+    "Cache: zmienione źródło, inna ścieżka, naprawa i wymuszony skan nie używają niezgodnych danych; anulowanie chroni wcześniejsze indeksy",
+    "Cache dawnych wersji: migracja wpisanych granic na rzeczywiste klatki oraz mniejszy fragment z większego zakresu bez dekodowania",
+    "Cache: uszkodzony zapis fragmentu jest pomijany i odbudowywany z poprawnego pełnego indeksu",
+    "Pełny indeks → fragment z cięciami: prawdziwe dwa przebiegi, VFR 29,97, audio, wewnętrzny i zewnętrzny SRT; ścisła kontrola klatek i PTS",
+    "GUI: dwa otwarcia zapisanego montażu z ułamkowymi granicami, zachowanie dokładnych czasów i cięć; brak FFprobe podczas ładowania indeksu"
+  ],
+  "empty_subtitle_tracks": [
+    {
+      "format": "mp4",
+      "two_pass": false,
+      "subtitle_tracks": 3,
+      "empty_track_preserved": true,
+      "no_synthetic_text": true
+    },
+    {
+      "format": "mp4",
+      "two_pass": true,
+      "subtitle_tracks": 3,
+      "empty_track_preserved": true,
+      "no_synthetic_text": true
+    },
+    {
+      "format": "mov",
+      "two_pass": false,
+      "subtitle_tracks": 3,
+      "empty_track_preserved": true,
+      "no_synthetic_text": true
+    },
+    {
+      "format": "mov",
+      "two_pass": true,
+      "subtitle_tracks": 3,
+      "empty_track_preserved": true,
+      "no_synthetic_text": true
+    },
+    {
+      "format": "matroska",
+      "two_pass": false,
+      "subtitle_tracks": 3,
+      "empty_track_preserved": true,
+      "no_synthetic_text": true
+    },
+    {
+      "format": "matroska",
+      "two_pass": true,
+      "subtitle_tracks": 3,
+      "empty_track_preserved": true,
+      "no_synthetic_text": true
+    }
+  ],
+  "teletext_selection_regression": {
+    "raw_language": "pol,pol",
+    "saved_language": "pol",
+    "window_closed": true,
+    "automatic_output_formats": [
+      "mp4",
+      "matroska"
+    ],
+    "page777": true,
+    "page778": true,
+    "external_srt_together": true,
+    "empty_sample_track_retained": true
+  },
+  "audio_join_regression": [
+    {
+      "format": "matroska",
+      "passes": 1,
+      "frames": 508,
+      "audio_tracks": 2,
+      "max_audio_pulse_error_ms": 1.315,
+      "no_gaps": true
+    },
+    {
+      "format": "matroska",
+      "passes": 2,
+      "frames": 508,
+      "audio_tracks": 2,
+      "max_audio_pulse_error_ms": 1.315,
+      "no_gaps": true
+    },
+    {
+      "format": "mp4",
+      "passes": 1,
+      "frames": 508,
+      "audio_tracks": 2,
+      "max_audio_pulse_error_ms": 1.315,
+      "no_gaps": true
+    },
+    {
+      "format": "mp4",
+      "passes": 2,
+      "frames": 508,
+      "audio_tracks": 2,
+      "max_audio_pulse_error_ms": 1.315,
+      "no_gaps": true
+    }
+  ],
+  "scrub_metrics": {
+    "live_updates": 44,
+    "drag_seconds": 2.875,
+    "worst_ui_update_ms": 26.88,
+    "cached_seek_ms": 4.11,
+    "decoder_jobs": 4,
+    "decoded_frames": 101
+  },
+  "scrub_timebase": [
+    {
+      "source": "VFR_źródło.mkv",
+      "first_exact_preview_ms": 56.79,
+      "correct_pixels": true
+    },
+    {
+      "source": "Teletekst ą {777}.ts",
+      "first_exact_preview_ms": 100.65,
+      "correct_pixels": true
+    },
+    {
+      "source": "VFR_źródło_540p_h264_SYNC_POPRAWIONY_2pass_1MB_montaz_605a6fc2_av17_srt_1b33412578b4.mkv",
+      "first_exact_preview_ms": 60.99,
+      "correct_pixels": true
+    },
+    {
+      "source": "VFR_po_dwoch_godzinach.mkv",
+      "first_exact_preview_ms": 43.12,
+      "correct_pixels": true
+    }
+  ],
+  "preview_quality": [
+    {
+      "box": [
+        158,
+        104
+      ],
+      "image": [
+        150,
+        84
+      ],
+      "distinct_colors": 150,
+      "max_repeated_run": 1,
+      "method": "lanczos"
+    },
+    {
+      "box": [
+        240,
+        152
+      ],
+      "image": [
+        232,
+        130
+      ],
+      "distinct_colors": 232,
+      "max_repeated_run": 1,
+      "method": "lanczos"
+    },
+    {
+      "box": [
+        400,
+        252
+      ],
+      "image": [
+        392,
+        220
+      ],
+      "distinct_colors": 392,
+      "max_repeated_run": 1,
+      "method": "lanczos"
+    },
+    {
+      "box": [
+        158,
+        104
+      ],
+      "image": [
+        144,
+        81
+      ],
+      "distinct_colors": 144,
+      "max_repeated_run": 1,
+      "method": "tk"
+    }
+  ],
+  "cut_rounding_regression": [
+    {
+      "rate": "30",
+      "source_frames": 360,
+      "expected_frames": 320,
+      "output_frames": 320,
+      "passes": 2,
+      "verified": true
+    },
+    {
+      "rate": "30000/1001",
+      "source_frames": 360,
+      "expected_frames": 320,
+      "output_frames": 320,
+      "passes": 2,
+      "verified": true
+    }
+  ],
+  "range_metrics": {
+    "source_seconds": 10800,
+    "selected_seconds": 2400,
+    "indexed_frames": 4800,
+    "decoded_frames": 4824,
+    "decoded_window": [
+      4190.0,
+      6602.0
+    ],
+    "elapsed_seconds": 0.112,
+    "synthetic_fps": 2
+  },
+  "windows_encoding_regression": {
+    "simulated_default": "cp1250",
+    "explicit_srt_reads": 14,
+    "implicit_srt_reads": 0,
+    "note": "Symulacja kodowania odczytu plików w teście; nie zastępuje uruchomienia EXE pod Windows."
+  },
+  "index_reuse": {
+    "full_to_range": true,
+    "legacy_ranges": true,
+    "range_subset": true,
+    "exact_frame_bounds": [
+      1.067733,
+      9.175833
+    ],
+    "gui_reopens": 2,
+    "ffprobe_blocked_for_cache_checks": true,
+    "forced_scan_and_invalidation_verified": true
+  }
+}
