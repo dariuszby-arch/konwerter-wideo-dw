@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "unit_tests": 5,
+  "repaired_video_packets_unchanged": true,
+  "originals_unchanged": true,
+  "overwrite_prevented": true,
+  "real_worker_ac3_preserves_start": true,
+  "repair_audio_start": 0.0,
+  "physical_QSV_tested": false
+}

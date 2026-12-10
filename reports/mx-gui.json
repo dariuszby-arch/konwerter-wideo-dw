@@ -1,0 +1,21 @@
+{
+  "ok": true,
+  "drop_available": true,
+  "encoder_choices": [
+    "Auto (NVIDIA / Intel / CPU)",
+    "NVIDIA NVENC (GPU)",
+    "Intel / AMD VAAPI (GPU)",
+    "Intel Quick Sync (GPU)",
+    "CPU (x264/x265)"
+  ],
+  "font": {
+    "family": "DejaVu Sans",
+    "size": 10,
+    "weight": "normal",
+    "slant": "roman",
+    "underline": 0,
+    "overstrike": 0
+  },
+  "gpu_diagnostic_tests": 9,
+  "hardware_present": false
+}

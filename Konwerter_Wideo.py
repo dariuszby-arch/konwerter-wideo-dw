@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Konwerter Wideo 2.6.18 GPU — interfejs Windows / Linux, Python 3.9+.
+"""Konwerter Wideo 2.6.19 MX GPU FONT1 — interfejs Windows / Linux, Python 3.9+.
 Oparty na dostarczonym nnxx2przebieg_detektywi_540p_filmy.py.
 Uruchom: python Konwerter_Wideo_2_6_18_GPU.py. Przeciąganie plików: tkinterdnd2==0.7.0.
 """
@@ -45,7 +45,9 @@ TEST_DURATION="00:00:30"   # długość próbki: HH:MM:SS lub liczba sekund
 # Do ponownego zapisu tej samej próbki ustaw OVERWRITE=1.
 
 # Kodowanie i obraz.
-VIDEO_ENCODER="Auto (Intel QSV / CPU)"
+VIDEO_ENCODER="Auto (NVIDIA / Intel / CPU)"
+VIDEO_HW_DECODE="Auto (GPU, gdy możliwe)"
+GPU_MEMORY="Oszczędny (2 GB)"
 VIDEO_DEPTH="Jak źródło (HEVC 8/10-bit)"
 VIDEO_CODEC="libx264"  # libx265 = H.265/HEVC; libx264 = H.264/AVC
 PRESET="slow"  # fast = szybciej; medium = kompromis; slow = lepsza kompresja
@@ -446,7 +448,7 @@ def video_metadata(ffprobe, source):
     """FPS i metadane kolorów wideo; ułamki zachowują 25 i 30000/1001."""
     selector = VIDEO_STREAM.removeprefix('0:').rstrip('?')
     raw = capture([ffprobe, '-v', 'error', '-select_streams', selector,
-                   '-show_entries', 'stream=r_frame_rate,avg_frame_rate,color_transfer,color_primaries,color_space,width,height,pix_fmt,bits_per_raw_sample',
+                   '-show_entries', 'stream=codec_name,r_frame_rate,avg_frame_rate,color_transfer,color_primaries,color_space,width,height,pix_fmt,bits_per_raw_sample',
                    '-of', 'json', str(source)])
     streams = json.loads(raw).get('streams', [])
     require(len(streams) == 1, f'Nie udało się odczytać parametrów obrazu: {source}')
@@ -562,7 +564,9 @@ def validate():
     require(not any(t['enabled'] for t in external) or OUTPUT_FORMAT in ('matroska','mp4','mov'),
             'Zewnętrzne pliki SRT wymagają wyniku MP4, MOV albo MKV.')
     require(VIDEO_CODEC in ('libx264', 'libx265'), 'VIDEO_CODEC: libx264 lub libx265.')
-    require(VIDEO_ENCODER in (ENCODER_AUTO,ENCODER_QSV,ENCODER_CPU),'Nieznany enkoder CPU/GPU.')
+    require(VIDEO_ENCODER in ENCODERS2619,'Nieznany enkoder CPU/GPU.')
+    require(VIDEO_HW_DECODE in ('Auto (GPU, gdy możliwe)','CPU'),'Nieznany tryb dekodowania.')
+    require(GPU_MEMORY in ('Oszczędny (2 GB)','Standardowy'),'Nieznany tryb pamięci GPU.')
     require(VIDEO_DEPTH in (DEPTH_SOURCE,'8-bit','10-bit (HEVC)'),'Nieznana głębia koloru.')
     require(VIDEO_CODEC=='libx265' or VIDEO_DEPTH!='10-bit (HEVC)','10-bit wymaga kodeka H.265 / libx265.')
     require(isinstance(CRF, int) and 0 <= CRF <= 51, 'CRF: 0–51.')
@@ -793,8 +797,10 @@ def engine_main(argv):
             elif combined:
                 base += ['-vf', combined]
             print(f'\nPrzetwarzam: {source}\nFiltry: {combined}')
+            prepare_gpu_pipeline2619(ffmpeg,source,info,plan,combined)
+            announce_encoder2618()
             def build_command(pass_number, two_pass=True):
-                command = base + video_options(pass_number, bitrate, sync, two_pass=two_pass)
+                command = accelerated_base2619(base,_VIDEO_BACKEND2618,plan) + video_options(pass_number, bitrate, sync, two_pass=two_pass)
                 if plan.get('timeline',{}).get('kind')=='edit26':command+=['-enc_time_base:v','1:1000000']
                 if is_ts and rate and (NORMALIZE_TS_TIMESTAMPS or VIDEO_FPS_MODE == 'cfr'):
                     command += ['-r:v', rate]
@@ -815,16 +821,29 @@ def engine_main(argv):
 
             fallback_one_pass = False
             gpu_done=False
-            if _VIDEO_BACKEND2618['gpu']:
+            failed_gpu=set()
+            while _VIDEO_BACKEND2618['gpu']:
                 try:
                     engine_event('pass',number=1,total=1,fallback=False)
                     run_ffmpeg(build_command(2,two_pass=False),log,work)
                     gpu_done=True
+                    break
                 except (ValueError,OSError) as exc:
-                    if VIDEO_ENCODER!=ENCODER_AUTO:raise
-                    print('Uwaga: QSV nie zakończył kodowania. Auto ponawia na CPU: '+str(exc))
-                    _VIDEO_BACKEND2618=cpu_backend2618(_VIDEO_BACKEND2618['depth'],'Ponowienie na CPU po błędzie kodowania QSV.')
+                    previous=_VIDEO_BACKEND2618
                     temp_output.unlink(missing_ok=True)
+                    if previous.get('input_options') and not previous.get('force_cpu_decode'):
+                        # Keep a working encoder if only decoding/VRAM or a GPU filter failed.
+                        print('Uwaga: ścieżka dekodowania / filtrów GPU nie powiodła się. Ponawiam z dekodowaniem CPU i tym samym enkoderem GPU: '+str(exc))
+                        previous['force_cpu_decode']=True
+                        prepare_gpu_pipeline2619(ffmpeg,source,info,plan,combined)
+                        announce_encoder2618()
+                        continue
+                    if VIDEO_ENCODER!=ENCODER_AUTO:raise
+                    failed_gpu.add(previous.get('kind','qsv'))
+                    print('Uwaga: kodowanie '+previous['label']+' nie powiodło się. Auto sprawdza kolejny enkoder: '+str(exc))
+                    _VIDEO_BACKEND2618=resolve_encoder2618(ffmpeg,info,excluded=failed_gpu)
+                    _VIDEO_BACKEND2618['reason']='Ponowienie po błędzie '+previous['label']+'. '+_VIDEO_BACKEND2618.get('reason','')
+                    prepare_gpu_pipeline2619(ffmpeg,source,info,plan,combined)
                     announce_encoder2618()
             if not gpu_done:
                 if TARGET_SIZE_MB:
@@ -970,7 +989,7 @@ import time
 import traceback
 import uuid
 
-APP_VERSION = '2.6.18 GPU FIX2'
+APP_VERSION = '2.6.19 MX GPU FONT1'
 # Zasoby EXE / AppImage mogą być rozpakowane w katalogu tymczasowym. Gotowe filmy
 # i ustawienia nie mogą być tam zapisywane.
 BUNDLE_DIR = Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
@@ -984,7 +1003,7 @@ def default_output_directory():
 SETTINGS_KEYS = (
     'OUTPUT_DIR ERROR_LOG_NAME TEMP_DIR OUTPUT_SUFFIX OVERWRITE TARGET_SIZE_MB '
     'SIZE_RESERVE_PERCENT SIZE_TOLERANCE_PERCENT TEST_MODE TEST_FILE TEST_START TEST_DURATION '
-    'VIDEO_ENCODER VIDEO_DEPTH VIDEO_CODEC PRESET FIRST_PASS_PRESET CRF THREADS X265_PARAMS X264_PARAMS VIDEO_STREAM '
+    'VIDEO_ENCODER VIDEO_HW_DECODE GPU_MEMORY VIDEO_DEPTH VIDEO_CODEC PRESET FIRST_PASS_PRESET CRF THREADS X265_PARAMS X264_PARAMS VIDEO_STREAM '
     'VIDEO_TAG VIDEO_FPS_MODE VIDEO_FILTER NORMALIZE_TS_TIMESTAMPS SOURCE_FPS '
     'AV_SYNC_TOLERANCE_SECONDS GENERATE_MISSING_TS_PTS REPAIR_INVALID_COLOR_TRC '
     'AUDIO_STREAM TRACKS_JSON EXTERNAL_SUBTITLES_JSON TS_REPAIR_JSON AUDIO_CODEC AUDIO_BITRATE AUDIO_CHANNELS NORMALIZE AUDIO_MIX_FILTER '
@@ -2278,6 +2297,7 @@ def verify_media_output(ffprobe,path,plan):
 
 
 def validate_settings_values(settings):
+    if settings.get('VIDEO_ENCODER')=='Auto (Intel QSV / CPU)':settings['VIDEO_ENCODER']=ENCODER_AUTO
     old={key:globals()[key] for key in SETTINGS_KEYS}
     try:
         globals().update({key:settings[key] for key in SETTINGS_KEYS})
@@ -2298,6 +2318,7 @@ def profile_settings(raw,base=None):
     require(isinstance(raw,dict),'Parametry profilu muszą być obiektem JSON.')
     result={k:copy.deepcopy((base or DEFAULTS).get(k,DEFAULTS[k])) for k in PROFILE_KEYS}
     for key,value in raw.items():
+        if key=='VIDEO_ENCODER' and value=='Auto (Intel QSV / CPU)':value=ENCODER_AUTO
         if key not in PROFILE_KEYS:continue
         default=DEFAULTS[key]
         if isinstance(default,(int,float)):
@@ -2611,6 +2632,7 @@ def worker_main(config_path,event_file=False):
     try:
         config = json.loads(Path(config_path).read_text(encoding='utf-8'))
         settings = copy.deepcopy(DEFAULTS);settings.update(config['settings'])
+        if settings.get('VIDEO_ENCODER')=='Auto (Intel QSV / CPU)':settings['VIDEO_ENCODER']=ENCODER_AUTO
         entries=config['entries']
         _ENTRY_SETTINGS={}
         for index,entry in enumerate(entries):
@@ -3286,6 +3308,20 @@ def help_document_path(directory=None):
     import base64
     import zlib
     content = zlib.decompress(base64.b64decode(_HELP_HTML_ZLIB_BASE64))
+    gpu_help = """<section><h2>GPU w MX Linux — 2.6.19</h2>
+<p>W zakładce Konwersja wybierz Enkoder CPU / GPU. Auto w Linuksie próbuje kolejno
+NVIDIA NVENC, VAAPI, Intel Quick Sync i CPU. W Windows pierwszeństwo ma Intel Quick Sync.
+Przycisk Sprawdź karty i dostępne enkodery GPU uruchamia próby H.264 i HEVC 8/10-bit
+oraz pozwala zapisać raport z informacją o sterownikach.</p>
+<p>Dekodowanie Auto sprawdza również konkretny film. Proste skalowanie może działać
+w całości na GPU. Inne filtry i montaż zachowują swoje działanie na CPU; obraz nadal
+koduje wybrany enkoder GPU. Dziennik podaje faktyczną ścieżkę i przyczynę ponowienia.
+Ręcznie wybrany enkoder GPU zgłasza błąd zamiast samoczynnie przejść na kodowanie CPU.</p>
+<p>Dla GTX 1050 z 2 GB VRAM pozostaw Pamięć GPU: Oszczędny (2 GB). HEVC zachowuje
+wybraną głębię 10 bitów; MP4/MOV z automatycznym tagiem otrzymują hvc1.
+Sprzętowy VBR używa jednego przebiegu, a rozmiar jest przybliżony. Skale jakości
+CRF, CQ, ICQ i CQP nie są równoważne.</p></section>"""
+    content=content.replace(b'</body>',gpu_help.encode('utf-8')+b'</body>')
     folder = Path(directory) if directory is not None else user_config_path().parent/'pomoc'
     folder.mkdir(parents=True, exist_ok=True)
     path = folder/'Instrukcja_Konwerter_Wideo.html'
@@ -3982,6 +4018,7 @@ class ConverterApp:
             except (ValueError,OSError) as exc:
                 self.initial_warning = f'Nie wczytano poprzednich ustawień: {exc}'
                 data={}
+        if self.settings.get('VIDEO_ENCODER')=='Auto (Intel QSV / CPU)':self.settings['VIDEO_ENCODER']=ENCODER_AUTO
         self.appearance=appearance_data(data.get('appearance'))
         for key,value in self.settings.items():
             self.vars[key] = tk.BooleanVar(value=bool(value)) if isinstance(DEFAULTS[key],int) and key in (
@@ -4259,13 +4296,16 @@ class ConverterApp:
         self._section(p,'Jakość i rozmiar','Ustawienia panelu dotyczą filmów bez przypisanego profilu. Profile wybranych filmów mają pierwszeństwo; każdy film jest przetwarzany osobno.')
         self._field(p,'OUTPUT_DIR','Folder wynikowy',browse='directory')
         self._field(p,'VIDEO_CODEC','Kodek obrazu',choices=['libx264','libx265'],help_text='libx264 = H.264 / AVC. libx265 = H.265 / HEVC; zwykle wymaga więcej czasu.')
-        self._field(p,'VIDEO_ENCODER','Enkoder CPU / GPU',choices=[ENCODER_AUTO,ENCODER_QSV,ENCODER_CPU],help_text='Auto sprawdza Intel Quick Sync i podaje przyczynę przejścia na CPU. Jawny wybór GPU zgłasza błąd, gdy QSV nie działa.')
+        self._field(p,'VIDEO_ENCODER','Enkoder CPU / GPU',choices=list(ENCODERS2619),help_text='MX Linux: Auto sprawdza NVIDIA NVENC, VAAPI, QSV, następnie CPU. Windows preferuje QSV. Jawny wybór GPU zgłasza przyczynę niedostępności.')
+        self._button(p,'Sprawdź karty i dostępne enkodery GPU',self.check_gpu,side='top',anchor='w',pady=(0,8))
+        self._field(p,'VIDEO_HW_DECODE','Dekodowanie obrazu',choices=['Auto (GPU, gdy możliwe)','CPU'],help_text='Auto próbuje dekodowania i skalowania GPU na konkretnym filmie. Pozostałe filtry i montaż zachowują swoje działanie.')
+        self._field(p,'GPU_MEMORY','Pamięć GPU',choices=['Oszczędny (2 GB)','Standardowy'],help_text='Oszczędny: mniejsze bufory NVENC, bez lookahead i klatek B. Zalecany dla GTX 1050 2 GB i 4K.')
         self._field(p,'VIDEO_DEPTH','Głębia koloru',choices=[DEPTH_SOURCE,'8-bit','10-bit (HEVC)'],help_text='H.265: 8 lub 10 bitów. H.264: 8 bitów. Opcja Jak źródło zachowuje do 10 bitów w HEVC.')
         ttk.Label(p,textvariable=self.encoder_status,style='Muted.TLabel',wraplength=460).pack(fill='x',pady=(0,10))
         row=ttk.Frame(p,style='Panel.TFrame')
         row.pack(fill='x',pady=(2,10))
         self.mode_buttons={}
-        for text,value in [('Docelowy rozmiar (MB)','size'),('Stała jakość (CRF / ICQ)','crf')]:
+        for text,value in [('Docelowy rozmiar (MB)','size'),('Stała jakość (CRF / CQ / ICQ)','crf')]:
             w=ttk.Radiobutton(row,text=text,variable=self.mode,value=value,style='Mode.TRadiobutton')
             w.pack(fill='x',pady=3)
             self.mode_buttons[value]=w
@@ -4397,12 +4437,12 @@ class ConverterApp:
     def _mode_changed(self):
         mode=self.vars['VIDEO_ENCODER'].get()
         self.mode_status.set(('Docelowy rozmiar: CPU — 2 przebiegi; GPU — 1 przebieg VBR, rozmiar przybliżony.' if self.mode.get()=='size'
-                             else 'Stała jakość: CPU — CRF; GPU — ICQ. Skale nie są równoważne.')+' Faktyczny enkoder pojawi się po teście sprzętu.')
+                             else 'Stała jakość: CPU — CRF; NVIDIA — CQ; VAAPI — CQP; QSV — ICQ/CQP. Skale nie są równoważne.')+' Faktyczny enkoder pojawi się po teście sprzętu.')
         if self.running:
             return
         self.field_TARGET_SIZE_MB.state(['!disabled'] if self.mode.get()=='size' else ['disabled'])
         self.field_CRF.state(['disabled'] if self.mode.get()=='size' else ['!disabled'])
-        self.field_FIRST_PASS_PRESET.state(['!disabled','readonly'] if self.mode.get()=='size' and mode!=ENCODER_QSV else ['disabled'])
+        self.field_FIRST_PASS_PRESET.state(['!disabled','readonly'] if self.mode.get()=='size' and mode==ENCODER_CPU else ['disabled'])
 
     def _bind_settings_wheel(self):
         # Obsłuż kółko przed klasą Combobox, która inaczej zmienia wybraną wartość.
@@ -5639,7 +5679,7 @@ class ConverterApp:
             self.percent_var.set('0%')
             self.pass_var.set('Analiza')
         elif kind=='encoder':
-            self.encoder_status.set(event['label']+(' • '+event['reason'].splitlines()[0][:220] if event.get('reason') else ''))
+            self.encoder_status.set(event['label']+(' • '+event.get('pipeline','') if event.get('pipeline') else '')+(' • '+event['reason'].splitlines()[0][:220] if event.get('reason') else ''))
             if entry:self.progress_rows.setdefault(entry['id'],{}).update(total=event['passes'])
         elif kind=='source_info':
             if entry:
@@ -5838,6 +5878,8 @@ class ConverterApp:
         if self._ts_window is not None:self._ts_window.close()
         if self._track_selector is not None:self._track_selector.close()
         self.destroyed=True
+        if getattr(self,'_gpu_check_process',None) is not None:
+            stop_process(self._gpu_check_process);self._gpu_check_process=None
         self._duration_cancel.set()
         self._duration_requests.put(None)
         if self._duration_thread is not None:
@@ -11845,7 +11887,7 @@ def packaged_audio_joins2617_test(paths,folder,report):
 
 
 # Intel Quick Sync integration, 2.6.18. Original CPU paths remain the reference.
-ENCODER_AUTO = 'Auto (Intel QSV / CPU)'
+ENCODER_AUTO = 'Auto (NVIDIA / Intel / CPU)'
 ENCODER_QSV = 'Intel Quick Sync (GPU)'
 ENCODER_CPU = 'CPU (x264/x265)'
 DEPTH_SOURCE = 'Jak źródło (HEVC 8/10-bit)'
@@ -12007,6 +12049,335 @@ def packaged_self_test(report_path):
         DEFAULTS['VIDEO_ENCODER']=old_default;globals()['VIDEO_ENCODER']=old_value
 
 
+# MX Linux / Windows hardware acceleration, 2.6.19.
+ENCODER_NVENC = 'NVIDIA NVENC (GPU)'
+ENCODER_VAAPI = 'Intel / AMD VAAPI (GPU)'
+ENCODERS2619 = (ENCODER_AUTO, ENCODER_NVENC, ENCODER_VAAPI, ENCODER_QSV, ENCODER_CPU)
+_GPU_PROBES2619 = {}
+
+
+def gpu_run_probe2619(command, timeout=15):
+    """Cancel-aware real encode, not an encoder-list capability guess."""
+    proc=None
+    try:
+        check_cancel()
+        proc=subprocess.Popen(command,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,**process_options())
+        start=time.monotonic()
+        while True:
+            check_cancel()
+            try:
+                _,error=proc.communicate(timeout=.2)
+                log=error.decode('utf-8',errors='replace')
+                return proc.returncode==0, log[-2400:].strip()
+            except subprocess.TimeoutExpired:
+                if time.monotonic()-start>=timeout:return False,f'Test GPU przekroczył {timeout} s.'
+    except OSError as exc:return False,str(exc)
+    finally:
+        if proc is not None:stop_process(proc)
+
+
+def vaapi_devices2619():
+    nodes=list(Path('/dev/dri').glob('renderD*')) if os.name!='nt' else []
+    def vendor(node):
+        try:return (Path('/sys/class/drm')/node.name/'device/vendor').read_text().strip()
+        except OSError:return ''
+    # Prefer Intel on mixed NVIDIA/Intel laptops; never pin a render-node number.
+    return sorted(nodes,key=lambda p:(vendor(p)!='0x8086',vendor(p)=='0x10de',p.name))
+
+
+def nvenc_preset2619(preset):
+    return {'ultrafast':'p1','superfast':'p2','veryfast':'p3','faster':'p3',
+            'fast':'p4','medium':'p4','slow':'p5','slower':'p6','veryslow':'p7','placebo':'p7'}[preset]
+
+
+def hardware_options2619(backend,bitrate=1000,sync=()):
+    kind=backend['kind'];depth=backend['depth'];fmt='p010le' if depth==10 else 'nv12'
+    result=['-c:v',backend['codec'],'-filter_threads',str(THREADS or 2),*sync]
+    if kind=='nvenc':
+        result+=['-preset',backend['preset'],'-rc','vbr']
+        if GPU_MEMORY=='Oszczędny (2 GB)':
+            # Pascal HEVC has no B-frames. Lookahead and large surface pools consume VRAM.
+            result+=['-rc-lookahead','0','-surfaces','8','-bf','0']
+        if TARGET_SIZE_MB:result+=['-b:v',f'{bitrate}k','-maxrate',f'{bitrate*2}k','-bufsize',f'{bitrate*4}k']
+        else:result+=['-cq',str(CRF),'-b:v','0']
+    elif kind=='vaapi':
+        if TARGET_SIZE_MB:result+=['-rc_mode','VBR','-b:v',f'{bitrate}k','-maxrate',f'{bitrate*2}k','-bufsize',f'{bitrate*4}k']
+        else:result+=['-rc_mode','CQP','-qp',str(CRF)]
+    if backend['codec'].startswith('hevc_'):result+=['-profile:v','main10' if depth==10 else 'main']
+    if not backend.get('hardware_frames') and kind!='vaapi':result+=['-pix_fmt',fmt]
+    tag=VIDEO_TAG
+    if tag=='auto':tag=('hvc1' if VIDEO_CODEC=='libx265' else 'avc1') if OUTPUT_FORMAT in ('mp4','mov') else ''
+    if tag:result+=['-tag:v',tag]
+    return result
+
+
+def gpu_probe2619(ffmpeg,kind,depth,device=''):
+    stamp=Path(ffmpeg).stat()
+    key=(str(ffmpeg),stamp.st_size,stamp.st_mtime_ns,kind,depth,VIDEO_CODEC,TARGET_SIZE_MB>0,CRF,PRESET,GPU_MEMORY,device)
+    if key in _GPU_PROBES2619:return _GPU_PROBES2619[key]
+    codec=('hevc_' if VIDEO_CODEC=='libx265' else 'h264_')+kind
+    backend=dict(codec=codec,kind=kind,gpu=True,depth=depth,device=device,
+                 preset=nvenc_preset2619(PRESET) if kind=='nvenc' else PRESET,
+                 quality_mode='VBR' if TARGET_SIZE_MB else ('CQ' if kind=='nvenc' else 'CQP'))
+    fmt='p010le' if depth==10 else 'nv12'
+    command=[ffmpeg,'-hide_banner','-nostdin','-v','error']
+    if kind=='vaapi':command+=['-vaapi_device',device]
+    command+=['-f','lavfi','-i','testsrc2=size=320x192:rate=25','-frames:v','3','-an',
+              '-vf','format='+fmt+(',hwupload' if kind=='vaapi' else '')]
+    command+=hardware_options2619(backend)+['-f','null','-']
+    ok,reason=gpu_run_probe2619(command)
+    result=(ok,reason,backend)
+    _GPU_PROBES2619[key]=result
+    return result
+
+
+_resolve_qsv2618=resolve_encoder2618
+
+def resolve_encoder2618(ffmpeg,info,excluded=()):
+    depth=video_depth2618({k:globals()[k] for k in SETTINGS_KEYS},info)
+    if VIDEO_ENCODER==ENCODER_CPU:return cpu_backend2618(depth)
+    if not TARGET_SIZE_MB and CRF==0:
+        require(VIDEO_ENCODER==ENCODER_AUTO,'Jakość 0 / tryb bezstratny wymaga enkodera CPU.')
+        return cpu_backend2618(depth,'Jakość 0: zachowuję kodowanie bezstratne CPU.')
+    order=['nvenc','vaapi','qsv'] if os.name!='nt' else ['qsv','nvenc']
+    manual={ENCODER_NVENC:'nvenc',ENCODER_VAAPI:'vaapi',ENCODER_QSV:'qsv'}
+    if VIDEO_ENCODER!=ENCODER_AUTO:order=[manual[VIDEO_ENCODER]]
+    reasons=[]
+    for kind in order:
+        if kind in excluded:continue
+        engine_event('stage',text='Sprawdzanie '+{'nvenc':'NVIDIA NVENC','vaapi':'VAAPI','qsv':'Intel Quick Sync'}[kind],status='analysis')
+        if kind=='qsv':
+            try:
+                b=_resolve_qsv2618(ffmpeg,info)
+                if b['gpu']:
+                    b.update(kind='qsv');return b
+                reasons.append(b['reason'])
+            except ValueError as exc:
+                if VIDEO_ENCODER!=ENCODER_AUTO:raise
+                reasons.append(str(exc))
+            continue
+        devices=vaapi_devices2619() if kind=='vaapi' else ['']
+        if not devices:reasons.append('VAAPI: brak urządzeń /dev/dri/renderD*.')
+        for device in devices:
+            ok,reason,b=gpu_probe2619(ffmpeg,kind,depth,str(device))
+            if ok:
+                name='NVIDIA NVENC' if kind=='nvenc' else 'VAAPI '+str(device)
+                b.update(label=f'GPU {name}: {b["codec"]}, {depth}-bit',reason='')
+                return b
+            reasons.append(kind.upper()+(' '+str(device) if device else '')+': '+reason)
+    reason='\n'.join(reasons) or 'Brak kolejnego działającego enkodera GPU.'
+    require(VIDEO_ENCODER==ENCODER_AUTO,'Wybrany enkoder GPU jest niedostępny:\n'+reason)
+    return cpu_backend2618(depth,'Auto wybiera CPU po testach GPU:\n'+reason)
+
+
+def gpu_simple_filter2619(combined,kind,depth):
+    """Only translate a known resize and SAR/DAR metadata; never drop a user filter."""
+    fmt='p010le' if depth==10 else 'nv12'
+    parts=[p.strip() for p in combined.split(',') if p.strip()]
+    output=[];resize=False
+    for part in parts:
+        match=re.fullmatch(r'scale=(?:w=)?(-?\d+):(?:h=)?(-?\d+)(?::flags=(lanczos|bilinear|bicubic))?',part)
+        if match and not resize:
+            w,h,algo=match.groups();resize=True
+            if kind=='nvenc':output.append(f'scale_cuda=w={w}:h={h}:interp_algo={algo or "bicubic"}:format={fmt}')
+            elif kind=='vaapi':output.append(f'scale_vaapi=w={w}:h={h}:format={fmt}:mode=hq')
+            else:output.append(f'scale_qsv=w={w}:h={h}:format={fmt}')
+        elif re.fullmatch(r'(?:setdar|setsar)=[\d./:]+',part):output.append(part)
+        else:return None
+    if not resize:
+        if kind=='nvenc':output.insert(0,'scale_cuda=format='+fmt)
+        elif kind=='vaapi':output.insert(0,'scale_vaapi=format='+fmt)
+        else:output.insert(0,'scale_qsv=format='+fmt)
+    return ','.join(output)
+
+
+def prepare_gpu_pipeline2619(ffmpeg,source,info,plan,combined):
+    b=_VIDEO_BACKEND2618
+    if not b or not b['gpu']:return
+    b.update(input_options=[],hardware_frames=False,filter_override=None)
+    kind=b.get('kind','qsv');fmt='p010le' if b['depth']==10 else 'nv12'
+    b['pipeline']='Dekodowanie i filtry: CPU; kodowanie: '+kind.upper()+'.'
+    if kind=='vaapi':b['input_options']=['-vaapi_device',b['device']]
+    if VIDEO_HW_DECODE=='CPU' or b.get('force_cpu_decode'):return
+    simple=None if plan.get('timeline') else gpu_simple_filter2619(combined,kind,b['depth'])
+    candidates=[]
+    if kind=='nvenc':
+        hardware=['-hwaccel','cuda','-hwaccel_output_format','cuda','-extra_hw_frames','2']
+        if simple is not None:candidates.append((hardware,simple,True,'NVDEC → CUDA (skalowanie / format) → NVENC; klatki pozostają w VRAM.'))
+        # Default CUDA output downloads frames for arbitrary CPU filters and editing.
+        candidates.append((['-hwaccel','cuda','-extra_hw_frames','2'],'format='+fmt,False,
+                           'NVDEC → filtry CPU → NVENC; transfer do RAM wymagany przez filtry / montaż.'))
+    elif simple is not None:
+        if kind=='vaapi':
+            hardware=['-vaapi_device',b['device'],'-hwaccel','vaapi','-hwaccel_device',b['device'],'-hwaccel_output_format','vaapi']
+        else:hardware=['-hwaccel','qsv','-hwaccel_output_format','qsv']
+        candidates.append((hardware,simple,True,kind.upper()+' dekodowanie → skalowanie GPU → kodowanie; bez pobierania klatek do RAM.'))
+    for input_options,filters,frames,label in candidates:
+        check_cancel()
+        test=dict(b,hardware_frames=frames)
+        options=hardware_options2619(test) if kind!='qsv' else _qsv_video_options2619(2,1000,[],False)
+        if kind=='qsv' and frames:
+            if '-pix_fmt' in options:
+                at=options.index('-pix_fmt');del options[at:at+2]
+        # The real source exercises resolution, profile and driver, including Main10.
+        command=[ffmpeg,'-hide_banner','-nostdin','-v','error',*input_options,'-i',str(source),
+                 '-map',VIDEO_STREAM,'-frames:v','3','-an','-sn','-dn','-vf',filters,*options,'-f','null','-']
+        ok,reason=gpu_run_probe2619(command)
+        if ok:
+            b.update(input_options=input_options,hardware_frames=frames,
+                     filter_override=filters if frames else None,pipeline=label)
+            if GPU_MEMORY=='Oszczędny (2 GB)' and kind=='nvenc':b['pipeline']+=' Bufory NVENC: 8; lookahead: 0; B-frames: 0.'
+            return
+        b['reason']+=('\n' if b['reason'] else '')+'Próba '+kind.upper()+' dekodowania / filtrów: '+reason[-650:]
+
+
+def accelerated_base2619(base,backend,plan):
+    if not backend or not backend['gpu']:return list(base)
+    result=list(base)
+    # Insert input-scoped acceleration before the primary video input.
+    at=result.index('-i');result[at:at]=backend.get('input_options',[])
+    override=backend.get('filter_override')
+    if override is not None:
+        if '-vf' in result:
+            result[result.index('-vf')+1]=override
+        else:result+=['-vf',override]
+    if backend.get('kind')=='vaapi' and not backend.get('hardware_frames'):
+        upload='format='+('p010le' if backend['depth']==10 else 'nv12')+',hwupload'
+        if plan.get('timeline'):
+            option=next(x for x in ('-filter_complex_script','-/filter_complex') if x in result)
+            original=Path(result[result.index(option)+1])
+            graph=original.with_name(original.stem+'_vaapi.txt')
+            graph.write_text(original.read_text(encoding='utf-8')+';[tsvideo]'+upload+'[gpuvideo]',encoding='utf-8')
+            result[result.index(option)+1]=str(graph)
+            result[result.index('[tsvideo]')]='[gpuvideo]'
+        elif '-vf' in result:
+            at=result.index('-vf')+1;result[at]+=','+upload
+        else:result+=['-vf',upload]
+    return result
+
+
+_qsv_video_options2619=video_options
+
+def video_options(pass_number,bitrate,sync,two_pass=True):
+    b=_VIDEO_BACKEND2618
+    if b and b.get('kind') in ('nvenc','vaapi'):return hardware_options2619(b,bitrate,sync)
+    result=_qsv_video_options2619(pass_number,bitrate,sync,two_pass)
+    if b and b.get('hardware_frames') and '-pix_fmt' in result:
+        at=result.index('-pix_fmt');del result[at:at+2]
+    return result
+
+
+def announce_encoder2618():
+    b=_VIDEO_BACKEND2618
+    passes=1 if b['gpu'] or not TARGET_SIZE_MB else 2
+    print('Faktyczny enkoder: '+b['label'])
+    if b.get('reason'):print('Uwaga: '+b['reason'])
+    if b['gpu']:
+        print(b.get('pipeline','Kodowanie GPU; analiza, audio i pozostałe filtry zależą od wybranej ścieżki.'))
+        print('Docelowy rozmiar: 1 przebieg VBR; wynik jest przybliżony.' if TARGET_SIZE_MB else
+              f'Jakość GPU: {b.get("quality_mode","ICQ")} {CRF}; skala nie jest równoważna CRF x264/x265.')
+        if b.get('preset')!=PRESET:print(f'Preset GPU: {PRESET} → {b["preset"]}.')
+    engine_event('encoder',label=b['label'],gpu=b['gpu'],codec=b['codec'],depth=b['depth'],
+                 reason=b.get('reason',''),passes=passes,pipeline=b.get('pipeline','CPU'))
+    return passes
+
+
+_suffix_gpu2618=output_suffix
+
+def output_suffix(settings):
+    result=_suffix_gpu2618(settings)
+    mode=settings.get('VIDEO_ENCODER',ENCODER_AUTO)
+    for selected,name in ((ENCODER_NVENC,'NVENC'),(ENCODER_VAAPI,'VAAPI')):
+        if mode==selected:result=result.replace('_Auto_GPU_CPU_',f'_{name}_VBR_1pass_').replace('_Auto_Q_',f'_{name}_Q_')
+    return result
+
+
+def gpu_diagnostics2619(ffmpeg):
+    """Read hardware identities and test both depths with the chosen rate control."""
+    report=dict(version=APP_VERSION,platform=sys.platform,ffmpeg=str(ffmpeg),devices=[],tests=[])
+    smi=shutil.which('nvidia-smi')
+    if smi:
+        try:
+            p=subprocess.run([smi,'--query-gpu=name,driver_version,memory.total','--format=csv,noheader'],capture_output=True,text=True,timeout=5,**process_options())
+            report['devices']+=['NVIDIA: '+line for line in p.stdout.splitlines()]
+            if p.returncode:report['devices'].append('nvidia-smi: '+p.stderr[-500:])
+        except (OSError,subprocess.TimeoutExpired) as exc:report['devices'].append('nvidia-smi: '+str(exc))
+    for node in vaapi_devices2619():
+        sysnode=Path('/sys/class/drm')/node.name/'device'
+        try:
+            vendor=(sysnode/'vendor').read_text().strip();driver=(sysnode/'driver').resolve().name
+        except OSError:vendor=driver='nieznany'
+        report['devices'].append(f'{node}: producent {vendor}, sterownik {driver}')
+    if not report['devices']:report['devices'].append('Nie wykryto urządzeń NVIDIA ani /dev/dri. Próby enkoderów podają dokładną przyczynę.')
+    for codec,depth in (('libx264',8),('libx265',8),('libx265',10)):
+        for kind in ('nvenc','vaapi','qsv'):
+            settings=dict(DEFAULTS,VIDEO_CODEC=codec,VIDEO_DEPTH='10-bit (HEVC)' if depth==10 else '8-bit',TARGET_SIZE_MB=0,CRF=26)
+            # A separate worker owns its globals; the GUI never mutates conversion settings.
+            old={key:globals()[key] for key in SETTINGS_KEYS}
+            try:
+                globals().update({key:settings[key] for key in SETTINGS_KEYS})
+                if kind=='qsv':
+                    ok,detail=qsv_probe2618(ffmpeg,('hevc_' if codec=='libx265' else 'h264_')+'qsv',depth)
+                    if ok and re.search(r'\bCQP\b',detail):
+                        ok,detail=qsv_probe2618(ffmpeg,('hevc_' if codec=='libx265' else 'h264_')+'qsv',depth,'CQP')
+                        ok=bool(ok and re.search(r'\bCQP\b',detail) and 'by default' not in detail)
+                    report['tests'].append(dict(encoder=kind,codec=codec,depth=depth,ok=ok,detail=detail))
+                else:
+                    devices=vaapi_devices2619() if kind=='vaapi' else ['']
+                    if not devices:report['tests'].append(dict(encoder=kind,codec=codec,depth=depth,ok=False,detail='Brak urządzeń /dev/dri/renderD*.'))
+                    for device in devices:
+                        ok,detail,_=gpu_probe2619(ffmpeg,kind,depth,str(device))
+                        report['tests'].append(dict(encoder=kind,codec=codec,depth=depth,device=str(device),ok=ok,detail=detail))
+            finally:globals().update(old)
+    return report
+
+
+def start_gpu_check2619(self):
+    if self.running or getattr(self,'_gpu_check_process',None) is not None:return
+    self._configure_tools()
+    try:ffmpeg=executable('ffmpeg')
+    except (OSError,ValueError) as exc:messagebox.showerror('GPU',str(exc),parent=self.root);return
+    self.encoder_status.set('Sprawdzanie kart i rzeczywiste próby kodowania H.264 / HEVC 8/10-bit…')
+    report=self.session_dir/'gpu.json'
+    command=([sys.executable] if getattr(sys,'frozen',False) else [sys.executable,str(Path(__file__).resolve())])+['--gpu-diagnostics',ffmpeg,str(report)]
+    try:self._gpu_check_process=subprocess.Popen(command,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**process_options())
+    except OSError as exc:self.encoder_status.set(str(exc));return
+    def poll():
+        proc=self._gpu_check_process
+        if self.destroyed:
+            stop_process(proc);return
+        if proc.poll() is None:self.root.after(200,poll);return
+        self._gpu_check_process=None
+        try:
+            require(proc.returncode==0,'Diagnostyka GPU nie zakończyła się poprawnie.')
+            data=json.loads(report.read_text(encoding='utf-8'))
+            window=tk.Toplevel(self.root);window.title('Karty graficzne i testy GPU');window.geometry('860x590')
+            body=ttk.Frame(window,padding=14);body.pack(fill='both',expand=True)
+            text=tk.Text(body,wrap='word',font=('Segoe UI' if os.name=='nt' else 'DejaVu Sans',10))
+            text.pack(fill='both',expand=True)
+            lines=data['devices']+['','Testy sprzętowego kodowania:']
+            names={'nvenc':ENCODER_NVENC,'vaapi':ENCODER_VAAPI,'qsv':ENCODER_QSV}
+            available={ENCODER_AUTO,ENCODER_CPU}
+            for row in data['tests']:
+                label=f'{names[row["encoder"]]} / {row["codec"]} / {row["depth"]}-bit'
+                lines.append(('DZIAŁA: ' if row['ok'] else 'NIEDOSTĘPNE: ')+label)
+                if row['ok']:available.add(names[row['encoder']])
+                elif row.get('detail'):lines.append('  '+row['detail'].splitlines()[-1])
+            lines+=['','Pełne szczegóły sterowników i prób zapiszesz przyciskiem „Zapisz raport”.',
+                    'NVDEC / dekodowanie i skalowanie GPU są dodatkowo sprawdzane na konkretnym filmie.']
+            text.insert('1.0','\n'.join(lines));text.configure(state='disabled')
+            self.encoder_status.set('Działające enkodery: '+', '.join(names[k] for k in ('nvenc','vaapi','qsv') if names[k] in available) if len(available)>2 else 'Próby GPU nie powiodły się — szczegóły w raporcie.')
+            def save():
+                path=filedialog.asksaveasfilename(parent=window,initialfile='Diagnostyka_GPU_DW.json',defaultextension='.json',filetypes=[('Raport JSON','*.json')])
+                if path:atomic_json(path,data)
+            ttk.Button(body,text='Zapisz raport',command=save).pack(side='left',pady=(10,0))
+            ttk.Button(body,text='Zamknij',command=window.destroy).pack(side='right',pady=(10,0))
+        except (ValueError,OSError) as exc:self.encoder_status.set(str(exc))
+    self.root.after(200,poll)
+
+
+ConverterApp.check_gpu=start_gpu_check2619
+
 def repair_finished_audio(ffmpeg,ffprobe,source,candidate,output,audio_index,audio_filter,
                           bitrate='96k',channels=2,cancel=None,notice=None):
     """Rebuild audio from the uncut source; copy all other candidate streams."""
@@ -12117,6 +12488,8 @@ def launch_finished_audio_repair(app):
 
 
 def main():
+    if len(sys.argv)==4 and sys.argv[1]=='--gpu-diagnostics':
+        atomic_json(sys.argv[3],gpu_diagnostics2619(sys.argv[2]));return 0
     if len(sys.argv) in (3,4) and sys.argv[1]=='--worker':
         if len(sys.argv)==4 and sys.argv[3]!='--events':return 2
         return worker_main(sys.argv[2],event_file=len(sys.argv)==4)

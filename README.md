@@ -1,8 +1,10 @@
-# Konwerter Wideo DW — 2.6.18 GPU FIX2
+# Konwerter Wideo DW — 2.6.19 MX GPU FONT1
 
 Graficzny konwerter wideo dla Windows i Linuksa: FFmpeg, Intel Quick Sync, H.264/H.265, HEVC 8/10-bit, wybór ścieżek audio, SRT/ASS i teletekst, normalizacja dźwięku oraz montaż.
 
-**Zachowana baza FIX2 z 5 grudnia 2026. Użytkownik potwierdził poprawny dźwięk.** Źródło aplikacji odpowiada dokładnie przekazanemu i sprawdzonemu plikowi FIX2. Kolejne zmiany powinny otrzymywać osobne oznaczenia.
+**Wersja testowa dla MX Linux z 10 grudnia 2026.** Dodano NVIDIA NVENC/NVDEC, VAAPI, sprzętowe skalowanie, diagnostykę kart i tryb dla 2 GB VRAM. Naprawiono Tk/Xft w AppImage, przywracając DejaVu Sans. Zachowano poprawki audio i MKV z FIX2. Szczegóły uruchomienia, testów i ograniczeń: [MX GPU FONT1](docs/MX_GPU_FONT1.md).
+
+Potwierdzona baza FIX2 pozostaje w historii w commicie `ce21a4b`. Nowa wersja jest rozwijana w osobnej gałęzi.
 
 ## Uruchomienie ze źródeł
 
@@ -13,7 +15,7 @@ python -m pip install -r requirements.txt
 python Konwerter_Wideo.py
 ```
 
-Potrzebne są tkinter oraz FFmpeg i FFprobe. Na Debianie/MX Linux tkinter dostarcza pakiet `python3-tk`. Narzędzia FFmpeg mogą leżeć obok pliku Python, w podkatalogu `bin` lub w PATH; można też wskazać je w programie. Teletekst wymaga FFmpeg z dekoderem libzvbi. Sterownik Intel jest potrzebny do QSV; w trybie Auto program wraca na CPU, gdy QSV nie działa.
+Potrzebne są tkinter oraz FFmpeg i FFprobe. Na Debianie/MX Linux tkinter dostarcza pakiet `python3-tk`. Narzędzia FFmpeg mogą leżeć obok pliku Python, w podkatalogu `bin` lub w PATH; można też wskazać je w programie. Teletekst wymaga FFmpeg z dekoderem libzvbi. Sterownik Intel jest potrzebny do QSV; Auto w MX Linux sprawdza kolejno NVIDIA, VAAPI, QSV i CPU; na Windows preferuje QSV. Ręczny wybór GPU zgłasza przyczynę niedostępności.
 
 Gotowe wersje EXE i AppImage zawierają Python, FFmpeg, FFprobe i biblioteki. Nie są przechowywane jako duże pliki w historii Git. Ich nazwy i sumy kontrolne znajdują się w [SHA256SUMS.txt](checksums/SHA256SUMS.txt). Ten zapis repozytorium obejmuje źródła, dokumentację, testy i materiały odniesienia do pakowania.
 
@@ -36,7 +38,7 @@ Pole jakości można zmieniać po wybraniu **Stała jakość (CRF / ICQ)**. W tr
 
 ## Testy i ograniczenia
 
-[Raport testów](docs/TESTY.md) zawiera zakres wykonanych kontroli. Pełny test samodzielnego AppDir Linux zaliczył 95 kontroli; sprawdzono również gotowy AppImage, ochronę audio, naprawę MKV, identyczność pakietów obrazu i zachowanie SRT. Sam kod aplikacji pozostał niezmieniony przy przygotowaniu tego repozytorium.
+[Raport testów](docs/TESTY.md) zawiera zakres wykonanych kontroli. Pełny test samodzielnego AppDir Linux zaliczył 95 kontroli; sprawdzono również gotowy AppImage, ochronę audio, naprawę MKV, identyczność pakietów obrazu i zachowanie SRT. Nowa wersja zaliczyła 26 testów jednostkowych, 95 kontroli AppDir i próby gotowego AppImage; raporty `reports/mx-*.json` dokumentują zakres testów. Raport FIX2 opisuje wcześniejszą bazę.
 
 EXE Windows był kompilowany i sprawdzony pod względem struktury oraz zawartości. Natywnego startu EXE i nowych parametrów na fizycznym Intel GPU nie testowano w środowisku budowania. Potwierdzenie użytkownika dotyczy dźwięku; forma ostatniego uruchomienia nie została jednoznacznie wskazana.
 
