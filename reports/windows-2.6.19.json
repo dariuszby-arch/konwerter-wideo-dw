@@ -1,0 +1,13 @@
+{
+  "PE64": true,
+  "GUI": true,
+  "cab_size": 214910074,
+  "cab_sha256": "1bb4f7a8c0f122c19d5fc14951a1e58be4795d10ff58ead72a195d79dfc72aac",
+  "ok": true,
+  "payload_files_verified": 1808,
+  "current_source_exact": true,
+  "source_compiles": true,
+  "bundled_python_Tk_FFmpeg": true,
+  "native_windows_executed": false,
+  "physical_GPU_tested": false
+}

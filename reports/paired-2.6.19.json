@@ -1,0 +1,17 @@
+{
+  "version": "2.6.19",
+  "files": {
+    "Konwerter_Wideo_2_6_19_GPU_FONT1_Windows_x64_TEST.exe": {
+      "bytes": 214936576,
+      "sha256": "5b97b8d11518068d9183276aec52d69402952bb91ef41bcdaf69b4c89619d2a7"
+    },
+    "Konwerter_Wideo_2_6_19_MX_GPU_FONT1_x86_64_TEST.AppImage": {
+      "bytes": 307706360,
+      "sha256": "fc2ef40942fa2fe0a6826012d90384b5ad0de828bac99dd67b33880241e72b0c"
+    }
+  },
+  "unit_tests": 28,
+  "appdir_checks_from_initial_build": 95,
+  "Windows_native_executed": false,
+  "physical_GPU_tested": false
+}

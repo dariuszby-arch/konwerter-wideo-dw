@@ -1,0 +1,71 @@
+"""One GUI EXE; native Windows SetupAPI extracts its embedded CAB on first run."""
+import argparse,hashlib,json,os,shutil,subprocess
+from pathlib import Path
+p=argparse.ArgumentParser(__doc__)
+p.add_argument('--payload-dir',type=Path,required=True,help='Writable stage recovered from FIX2; Python/Tk/FFmpeg are preserved.')
+p.add_argument('--toolchain',type=Path,required=True,help='Directory containing x86_64-w64-mingw32 tools')
+p.add_argument('--gcab',type=Path,required=True)
+p.add_argument('--build-library-dir',type=Path)
+p.add_argument('--work',type=Path,required=True)
+p.add_argument('--output',type=Path,required=True)
+a=p.parse_args();here=Path(__file__).resolve().parent;repo=here.parents[1]
+stage=a.payload_dir.resolve();build=a.work.resolve();build.mkdir(parents=True,exist_ok=True)
+out=a.output.resolve();out.parent.mkdir(parents=True,exist_ok=True);assert not out.exists()
+for filename in ('runtime/python.exe','runtime/python312.dll','runtime/python312.zip','runtime/DLLs/_tkinter.pyd','bin/ffmpeg.exe','bin/ffprobe.exe'):
+ assert (stage/filename).is_file(),filename
+shutil.copy2(repo/'Konwerter_Wideo.py',stage/'Konwerter_Wideo_2_6_18_GPU.py')
+shutil.copy2(here/'bootstrap.py',stage/'bootstrap.py')
+(stage/'INSTRUKCJA_GPU_PL.md').write_text('''# Konwerter Wideo DW 2.6.19 — Windows x64
+
+Samodzielny EXE zawiera Python, Tcl/Tk, FFmpeg i FFprobe. Uruchom dwuklikiem; pierwsze uruchomienie rozpakowuje składniki do prywatnego katalogu użytkownika. Nie wymaga instalacji Pythona ani praw administratora.
+
+Konwersja → Enkoder CPU / GPU: Auto, Intel Quick Sync, NVIDIA NVENC lub CPU. Auto w Windows preferuje Intel QSV, następnie NVENC i CPU. Przycisk Sprawdź karty i dostępne enkodery GPU uruchamia testy H.264 / HEVC 8/10-bit i pozwala zapisać raport.
+
+Dekodowanie Auto sprawdza konkretny film. Obsługiwane proste skalowanie może pozostać na GPU; inne filtry i montaż zachowują CPU przy sprzętowym kodowaniu. Dziennik wskazuje używaną ścieżkę i powód ponowienia. Pamięć GPU: Oszczędny (2 GB) ogranicza bufory NVENC, wyłącza lookahead i klatki B. To nie jest gwarancja zmieszczenia każdego materiału 4K w 2 GB.
+
+Zachowano poprawki początku AC3/E-AC3, naprawę MKV bez ponownego kodowania obrazu oraz HEVC Main10 i tag hvc1 w MP4/MOV. Jakość GPU CQ/ICQ/CQP nie jest równoważna CRF CPU. GPU używa jednego przebiegu VBR do przybliżonego rozmiaru; CPU zachowuje dwa przebiegi.
+
+Każde kolejne wydanie: Windows x64 EXE oraz MX Linux x86_64 AppImage z tym samym numerem wersji. Natywnego startu tej paczki ani fizycznej karty graficznej nie sprawdzono w środowisku budowania.
+''',encoding='utf-8')
+files=sorted(p for p in stage.rglob('*') if p.is_file() and '__pycache__' not in p.parts)
+manifest={}
+for path in files:
+ rel=path.relative_to(stage).as_posix();assert rel.isascii() and len(rel)<180 and '..' not in Path(rel).parts,rel
+ manifest[rel]=hashlib.sha256(path.read_bytes()).hexdigest()
+(build/'payload-files.json').write_text(json.dumps(manifest,indent=2))
+env=os.environ.copy()
+if a.build_library_dir:env['LD_LIBRARY_PATH']=str(a.build_library_dir.resolve())
+cab=build/'payload.cab'
+subprocess.run([str(a.gcab.resolve()),'-c','-z',str(cab),*manifest],cwd=stage,env=env,check=True)
+digest=hashlib.sha256(cab.read_bytes()).hexdigest()
+(build/'payload_config.h').write_text(f'#define PAYLOAD_ID "{digest}"\n#define PAYLOAD_DIRECTORY L"KW2619F1_{digest[:12]}"\n#define PAYLOAD_MUTEX L"KW2619F1_{digest[:12]}"\n#define PAYLOAD_FILE_COUNT {len(files)}\n')
+shutil.copy2(here/'onefile_launcher.c',build/'onefile_launcher.c')
+(build/'app.manifest').write_text('''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<assemblyIdentity version="2.6.19.1" processorArchitecture="amd64" name="DW.KonwerterWideo.GPU" type="win32"/>
+<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
+<compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility>
+<application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware></windowsSettings></application>
+</assembly>''')
+(build/'payload.rc').write_text(f'''
+101 RCDATA "{cab.as_posix()}"
+1 24 "{(build/'app.manifest').as_posix()}"
+1 VERSIONINFO
+FILEVERSION 2,6,19,1
+PRODUCTVERSION 2,6,19,1
+FILEOS 0x00040004
+FILETYPE 1
+BEGIN
+ BLOCK "StringFileInfo" BEGIN BLOCK "041504b0" BEGIN
+ VALUE "FileDescription", "Konwerter Wideo 2.6.19 GPU FONT1 - samodzielny EXE\\0"
+ VALUE "ProductName", "Konwerter Wideo DW\\0"
+ VALUE "ProductVersion", "2.6.19 GPU FONT1\\0"
+ END END
+ BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x0415, 1200 END
+END
+''')
+cc=a.toolchain.resolve()/'x86_64-w64-mingw32-gcc-posix';windres=cc.with_name('x86_64-w64-mingw32-windres')
+subprocess.run([str(windres),'--preprocessor='+str(cc),'--preprocessor-arg=-E','--preprocessor-arg=-xc','--preprocessor-arg=-DRC_INVOKED',str(build/'payload.rc'),'-O','coff','-o',str(build/'payload.o')],check=True)
+subprocess.run([str(cc),'-Os','-s','-static','-municode','-mwindows','-Wall','-Wextra','-Werror',str(build/'onefile_launcher.c'),str(build/'payload.o'),'-lshell32','-lsetupapi','-o',str(out)],check=True)
+report=dict(file=out.name,size=out.stat().st_size,sha256=hashlib.sha256(out.read_bytes()).hexdigest(),CAB_SHA256=digest,payload_files=len(manifest),native_windows_executed=False)
+(build/'build.json').write_text(json.dumps(report,indent=2));print(json.dumps(report),flush=True)

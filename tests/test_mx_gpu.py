@@ -64,6 +64,19 @@ class MXGPU(unittest.TestCase):
  def test_old_profile_migrates(self):
   p=m.profile_settings({'VIDEO_ENCODER':'Auto (Intel QSV / CPU)'})
   self.assertEqual(p['VIDEO_ENCODER'],m.ENCODER_AUTO);self.assertEqual(p['GPU_MEMORY'],'Oszczędny (2 GB)')
+ def test_cached_encoder_does_not_keep_previous_movie_failure(self):
+  m._GPU_PROBES2619.clear();self.backend();m.VIDEO_ENCODER=m.ENCODER_NVENC
+  with patch.object(m,'gpu_run_probe2619',return_value=(True,'')) as probe:
+   _,_,first=m.gpu_probe2619(str(FF),'nvenc',10)
+   first['force_cpu_decode']=True;first['reason']='movie-specific error'
+   _,_,second=m.gpu_probe2619(str(FF),'nvenc',10)
+  self.assertNotIn('force_cpu_decode',second);self.assertNotIn('reason',second);self.assertEqual(probe.call_count,1)
+ def test_qsv_explicitly_selects_main10_source_decoder(self):
+  b=self.backend('qsv');b['codec']='hevc_qsv';b['preset']='slow';m._VIDEO_BACKEND2618=b
+  with patch.object(m,'gpu_run_probe2619',return_value=(True,'')) as probe:
+   m.prepare_gpu_pipeline2619(str(FF),Path('film.mp4'),{'codec_name':'hevc'},{},'scale=960:-2:flags=lanczos')
+  args=probe.call_args.args[0];self.assertTrue(b['hardware_frames']);self.assertIn('-c:v:0',args)
+  self.assertEqual(args[args.index('-c:v:0')+1],'hevc_qsv')
  def test_cancel_not_gpu_failure(self):
   with patch.object(m,'check_cancel',side_effect=m.ConversionCancelled):
    with self.assertRaises(m.ConversionCancelled):m.gpu_run_probe2619(['ffmpeg'])

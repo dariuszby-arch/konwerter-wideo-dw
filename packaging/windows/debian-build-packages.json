@@ -1,0 +1,127 @@
+{
+  "binutils-common": {
+    "Version": "2.40-2",
+    "SHA256": "ab314134f43a0891a48f69a9bc33d825da748fa5e0ba2bebb7a5c491b026f1a0",
+    "Filename": "pool/main/b/binutils/binutils-common_2.40-2_amd64.deb"
+  },
+  "binutils-mingw-w64-x86-64": {
+    "Version": "2.40-2+10.4",
+    "SHA256": "0d26637363ec4e95200bc19fdcc517aa63f631a5922123990596bf82901da48b",
+    "Filename": "pool/main/b/binutils-mingw-w64/binutils-mingw-w64-x86-64_2.40-2+10.4_amd64.deb"
+  },
+  "cabextract": {
+    "Version": "1.9-3",
+    "SHA256": "0b02139c1bc170c6ee107fd480da5d290bdeba7cbbb881d95d9ff6544ccda748",
+    "Filename": "pool/main/c/cabextract/cabextract_1.9-3_amd64.deb"
+  },
+  "gcab": {
+    "Version": "1.5-1",
+    "SHA256": "44afbfe6566cbeb1565134a74099a21f704b3b3f8a852672305184cf5c3df18e",
+    "Filename": "pool/main/g/gcab/gcab_1.5-1_amd64.deb"
+  },
+  "gcc-mingw-w64-base": {
+    "Version": "12.2.0-14+deb12u1+25.2+b1",
+    "SHA256": "811339affa3a6cf974bcfe2c2be3ce2d8883a43f45934ea7349f1c26b932ee38",
+    "Filename": "pool/main/g/gcc-mingw-w64/gcc-mingw-w64-base_12.2.0-14+deb12u1+25.2+b1_amd64.deb"
+  },
+  "gcc-mingw-w64-x86-64-posix": {
+    "Version": "12.2.0-14+deb12u1+25.2+b1",
+    "SHA256": "0c510d641cb9b56ceecba87f201b1796a34056f8ff63e53e3b3c42f52d3dcadd",
+    "Filename": "pool/main/g/gcc-mingw-w64/gcc-mingw-w64-x86-64-posix_12.2.0-14+deb12u1+25.2+b1_amd64.deb"
+  },
+  "gcc-mingw-w64-x86-64-posix-runtime": {
+    "Version": "12.2.0-14+deb12u1+25.2+b1",
+    "SHA256": "27ecea7578d44dc4fdd34765e0b61d3d4e299b367ff16d41ddfdbacd92fb3568",
+    "Filename": "pool/main/g/gcc-mingw-w64/gcc-mingw-w64-x86-64-posix-runtime_12.2.0-14+deb12u1+25.2+b1_amd64.deb"
+  },
+  "libblkid1": {
+    "Version": "2.38.1-5+deb12u3",
+    "SHA256": "5a083377f29191cafcdf0f91ec124349b4a7895b531556633a136e43c6d53943",
+    "Filename": "pool/main/u/util-linux/libblkid1_2.38.1-5+deb12u3_amd64.deb"
+  },
+  "libffi8": {
+    "Version": "3.4.4-1",
+    "SHA256": "6d9f6c25c30efccce6d4bceaa48ea86c329a3432abb360a141f76ac223a4c34a",
+    "Filename": "pool/main/libf/libffi/libffi8_3.4.4-1_amd64.deb"
+  },
+  "libgcab-1.0-0": {
+    "Version": "1.5-1",
+    "SHA256": "978e62f9949ae7e13c0a11431c1329f382a31c4d7f9fdb86e6d9ba06f8f9d4e4",
+    "Filename": "pool/main/g/gcab/libgcab-1.0-0_1.5-1_amd64.deb"
+  },
+  "libgcc-s1": {
+    "Version": "12.2.0-14+deb12u1",
+    "SHA256": "3016e62cb4b7cd8038822870601f5ed131befe942774d0f745622cc77d8a88f7",
+    "Filename": "pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_amd64.deb"
+  },
+  "libglib2.0-0": {
+    "Version": "2.74.6-2+deb12u9",
+    "SHA256": "7ff85197685d89e150e342b29a59aab1beee400050ba7da73de81cd999ffee5a",
+    "Filename": "pool/main/g/glib2.0/libglib2.0-0_2.74.6-2+deb12u9_amd64.deb"
+  },
+  "libgmp10": {
+    "Version": "2:6.2.1+dfsg1-1.1",
+    "SHA256": "187aedef2ed763f425c1e523753b9719677633c7eede660401739e9c893482bd",
+    "Filename": "pool/main/g/gmp/libgmp10_6.2.1+dfsg1-1.1_amd64.deb"
+  },
+  "libisl23": {
+    "Version": "0.25-1.1",
+    "SHA256": "ebff0b2f8b220c74224197523019366e97ee4770d464bebc48e4865114e4da0e",
+    "Filename": "pool/main/i/isl/libisl23_0.25-1.1_amd64.deb"
+  },
+  "libmount1": {
+    "Version": "2.38.1-5+deb12u3",
+    "SHA256": "f46e2d6b006951825adde9757790b6609d7c66c7700f9b68f3db913eaac323c3",
+    "Filename": "pool/main/u/util-linux/libmount1_2.38.1-5+deb12u3_amd64.deb"
+  },
+  "libmpc3": {
+    "Version": "1.3.1-1",
+    "SHA256": "d7f79544790e44f9b0c8cb9034a18c58d37f8702a15f32539050718679e52f80",
+    "Filename": "pool/main/m/mpclib3/libmpc3_1.3.1-1_amd64.deb"
+  },
+  "libmpfr6": {
+    "Version": "4.2.0-1",
+    "SHA256": "37b7a2b4e78890b6a074777f27b96c84f58e81558ba08410c2b6c0ca4a4ad77b",
+    "Filename": "pool/main/m/mpfr4/libmpfr6_4.2.0-1_amd64.deb"
+  },
+  "libmspack0": {
+    "Version": "0.11-1",
+    "SHA256": "6695d3b9cc51a874feec328b40df0a59a2849c3fcc8cff77aa5f8d9f8e43fdca",
+    "Filename": "pool/main/libm/libmspack/libmspack0_0.11-1_amd64.deb"
+  },
+  "libpcre2-8-0": {
+    "Version": "10.42-1",
+    "SHA256": "030db54f4d76cdfe2bf0e8eb5f9efea0233ab3c7aa942d672c7b63b52dbaf935",
+    "Filename": "pool/main/p/pcre2/libpcre2-8-0_10.42-1_amd64.deb"
+  },
+  "libselinux1": {
+    "Version": "3.4-1+b6",
+    "SHA256": "2b07f5287b9105f40158b56e4d70cc1652dac56a408f3507b4ab3d061eed425f",
+    "Filename": "pool/main/libs/libselinux/libselinux1_3.4-1+b6_amd64.deb"
+  },
+  "libstdc++6": {
+    "Version": "12.2.0-14+deb12u1",
+    "SHA256": "5cd3171216d4ab0fc911cfe9c35509bf2dd8f47761c43b7f6a4296701551a24d",
+    "Filename": "pool/main/g/gcc-12/libstdc++6_12.2.0-14+deb12u1_amd64.deb"
+  },
+  "libzstd1": {
+    "Version": "1.5.4+dfsg2-5",
+    "SHA256": "6315b5ac38b724a710fb96bf1042019398cb656718b1522279a5185ed39318fa",
+    "Filename": "pool/main/libz/libzstd/libzstd1_1.5.4+dfsg2-5_amd64.deb"
+  },
+  "mingw-w64-common": {
+    "Version": "10.0.0-3",
+    "SHA256": "1317a00bbbc3866a6d23ff177bc3f6c92ccbfc9489f8d5314bfac76cf60ffc19",
+    "Filename": "pool/main/m/mingw-w64/mingw-w64-common_10.0.0-3_all.deb"
+  },
+  "mingw-w64-x86-64-dev": {
+    "Version": "10.0.0-3",
+    "SHA256": "6dc1360a4e643670c59b6056647af4ff9a3c254def43fc80e7922a25297fe7a1",
+    "Filename": "pool/main/m/mingw-w64/mingw-w64-x86-64-dev_10.0.0-3_all.deb"
+  },
+  "zlib1g": {
+    "Version": "1:1.2.13.dfsg-1",
+    "SHA256": "d7dd1d1411fedf27f5e27650a6eff20ef294077b568f4c8c5e51466dc7c08ce4",
+    "Filename": "pool/main/z/zlib/zlib1g_1.2.13.dfsg-1_amd64.deb"
+  }
+}

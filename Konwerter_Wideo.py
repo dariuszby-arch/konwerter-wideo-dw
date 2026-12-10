@@ -989,7 +989,7 @@ import time
 import traceback
 import uuid
 
-APP_VERSION = '2.6.19 MX GPU FONT1'
+APP_VERSION = '2.6.19 GPU FONT1' if os.name=='nt' else '2.6.19 MX GPU FONT1'
 # Zasoby EXE / AppImage mogą być rozpakowane w katalogu tymczasowym. Gotowe filmy
 # i ustawienia nie mogą być tam zapisywane.
 BUNDLE_DIR = Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
@@ -4296,7 +4296,7 @@ class ConverterApp:
         self._section(p,'Jakość i rozmiar','Ustawienia panelu dotyczą filmów bez przypisanego profilu. Profile wybranych filmów mają pierwszeństwo; każdy film jest przetwarzany osobno.')
         self._field(p,'OUTPUT_DIR','Folder wynikowy',browse='directory')
         self._field(p,'VIDEO_CODEC','Kodek obrazu',choices=['libx264','libx265'],help_text='libx264 = H.264 / AVC. libx265 = H.265 / HEVC; zwykle wymaga więcej czasu.')
-        self._field(p,'VIDEO_ENCODER','Enkoder CPU / GPU',choices=list(ENCODERS2619),help_text='MX Linux: Auto sprawdza NVIDIA NVENC, VAAPI, QSV, następnie CPU. Windows preferuje QSV. Jawny wybór GPU zgłasza przyczynę niedostępności.')
+        self._field(p,'VIDEO_ENCODER','Enkoder CPU / GPU',choices=[mode for mode in ENCODERS2619 if os.name!='nt' or mode!=ENCODER_VAAPI],help_text='MX Linux: Auto sprawdza NVIDIA NVENC, VAAPI, QSV, następnie CPU. Windows preferuje QSV. Jawny wybór GPU zgłasza przyczynę niedostępności.')
         self._button(p,'Sprawdź karty i dostępne enkodery GPU',self.check_gpu,side='top',anchor='w',pady=(0,8))
         self._field(p,'VIDEO_HW_DECODE','Dekodowanie obrazu',choices=['Auto (GPU, gdy możliwe)','CPU'],help_text='Auto próbuje dekodowania i skalowania GPU na konkretnym filmie. Pozostałe filtry i montaż zachowują swoje działanie.')
         self._field(p,'GPU_MEMORY','Pamięć GPU',choices=['Oszczędny (2 GB)','Standardowy'],help_text='Oszczędny: mniejsze bufory NVENC, bez lookahead i klatek B. Zalecany dla GTX 1050 2 GB i 4K.')
@@ -12114,7 +12114,9 @@ def hardware_options2619(backend,bitrate=1000,sync=()):
 def gpu_probe2619(ffmpeg,kind,depth,device=''):
     stamp=Path(ffmpeg).stat()
     key=(str(ffmpeg),stamp.st_size,stamp.st_mtime_ns,kind,depth,VIDEO_CODEC,TARGET_SIZE_MB>0,CRF,PRESET,GPU_MEMORY,device)
-    if key in _GPU_PROBES2619:return _GPU_PROBES2619[key]
+    if key in _GPU_PROBES2619:
+        ok,reason,backend=_GPU_PROBES2619[key]
+        return ok,reason,copy.deepcopy(backend)
     codec=('hevc_' if VIDEO_CODEC=='libx265' else 'h264_')+kind
     backend=dict(codec=codec,kind=kind,gpu=True,depth=depth,device=device,
                  preset=nvenc_preset2619(PRESET) if kind=='nvenc' else PRESET,
@@ -12127,7 +12129,7 @@ def gpu_probe2619(ffmpeg,kind,depth,device=''):
     command+=hardware_options2619(backend)+['-f','null','-']
     ok,reason=gpu_run_probe2619(command)
     result=(ok,reason,backend)
-    _GPU_PROBES2619[key]=result
+    _GPU_PROBES2619[key]=(ok,reason,copy.deepcopy(backend))
     return result
 
 
@@ -12210,7 +12212,11 @@ def prepare_gpu_pipeline2619(ffmpeg,source,info,plan,combined):
     elif simple is not None:
         if kind=='vaapi':
             hardware=['-vaapi_device',b['device'],'-hwaccel','vaapi','-hwaccel_device',b['device'],'-hwaccel_output_format','vaapi']
-        else:hardware=['-hwaccel','qsv','-hwaccel_output_format','qsv']
+        else:
+            hardware=['-hwaccel','qsv','-hwaccel_output_format','qsv']
+            decoder={'h264':'h264_qsv','hevc':'hevc_qsv','vp9':'vp9_qsv','av1':'av1_qsv',
+                     'mpeg2video':'mpeg2_qsv','mjpeg':'mjpeg_qsv','vc1':'vc1_qsv'}.get(info.get('codec_name'))
+            if decoder:hardware+=['-c:'+VIDEO_STREAM.removeprefix('0:').rstrip('?'),decoder]
         candidates.append((hardware,simple,True,kind.upper()+' dekodowanie → skalowanie GPU → kodowanie; bez pobierania klatek do RAM.'))
     for input_options,filters,frames,label in candidates:
         check_cancel()
@@ -12310,7 +12316,7 @@ def gpu_diagnostics2619(ffmpeg):
         report['devices'].append(f'{node}: producent {vendor}, sterownik {driver}')
     if not report['devices']:report['devices'].append('Nie wykryto urządzeń NVIDIA ani /dev/dri. Próby enkoderów podają dokładną przyczynę.')
     for codec,depth in (('libx264',8),('libx265',8),('libx265',10)):
-        for kind in ('nvenc','vaapi','qsv'):
+        for kind in (('qsv','nvenc') if os.name=='nt' else ('nvenc','vaapi','qsv')):
             settings=dict(DEFAULTS,VIDEO_CODEC=codec,VIDEO_DEPTH='10-bit (HEVC)' if depth==10 else '8-bit',TARGET_SIZE_MB=0,CRF=26)
             # A separate worker owns its globals; the GUI never mutates conversion settings.
             old={key:globals()[key] for key in SETTINGS_KEYS}

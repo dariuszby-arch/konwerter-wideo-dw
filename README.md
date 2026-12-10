@@ -6,6 +6,10 @@ Graficzny konwerter wideo dla Windows i Linuksa: FFmpeg, Intel Quick Sync, H.264
 
 Potwierdzona baza FIX2 pozostaje w historii w commicie `ce21a4b`. Nowa wersja jest rozwijana w osobnej gałęzi.
 
+## Zasada kolejnych wydań
+
+Każda nowa wersja Konwertera Wideo DW jest przygotowywana równocześnie dla **MX Linux x86_64 (AppImage)** i **Windows x64 (jeden samodzielny EXE)**, z tym samym numerem wersji. Jest to stałe wymaganie użytkownika z 10 grudnia 2026. Wspólne źródła mają zachować poprawki audio, MKV i głębi koloru na obu systemach; akceleracja jest dobierana do platformy. Ograniczenia testów sprzętowych podaje się oddzielnie dla każdej paczki.
+
 ## Uruchomienie ze źródeł
 
 Wersja testowana: Python 3.12. Zainstaluj pakiety, a następnie uruchom program:
