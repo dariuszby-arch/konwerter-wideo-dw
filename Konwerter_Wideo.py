@@ -382,7 +382,7 @@ def verify_av_sync(ffprobe, source, result,source_audio=None,result_audio='0:a:0
             measured=bounds.get(timing.get('index'))
             require(measured is not None,'Brak znaczników pakietów do ścisłej kontroli A/V.')
             timing.update(measured)
-    checked = 0
+    checked = 0;differences=[]
     for name, key in (('początku', 'start'), ('końca', 'end')):
         sv, sa = source_v[key], source_a[key]
         rv, ra = result_v[key], result_a[key]
@@ -409,10 +409,10 @@ def verify_av_sync(ffprobe, source, result,source_audio=None,result_audio='0:a:0
             if abs(delta)<=tolerance:
                 print('Rozbieżność metadanych początku: pakiety zachowują przesunięcie AV źródła.')
         checked += 1
-        require(abs(delta) <= tolerance,
-                f'ROZJAZD AUDIO/WIDEO przy {name}! Zmiana {delta:+.3f} s '
-                f'(limit {tolerance:.2f} s). '
-                'Nie zapisuję wyniku z potwierdzonym przesunięciem AV; szczegóły PTS są w dzienniku.')
+        if abs(delta)>tolerance:
+            differences.append(f'Różnica znaczników A/V przy {name}: zmiana {delta:+.3f} s (limit {tolerance:.2f} s).')
+    if differences:
+        raise AVTimingReview2624(' '.join(differences)+' Wymagany odsłuch; same timestampy nie potwierdzają rozjazdu treści. Szczegóły PTS są w dzienniku.')
     if not checked:
         print('OSTRZEŻENIE: nie można potwierdzić synchronizacji na podstawie metadanych.')
 
@@ -703,7 +703,7 @@ def engine_main(argv):
     test_input = Path(TEST_FILE).absolute() if TEST_MODE and TEST_FILE else None
     if test_input:
         require(test_input.is_file(), f'Brak TEST_FILE: {test_input}')
-    converted = skipped = failed = total = 0
+    converted = skipped = failed = reviewed = total = 0
     outputs = {}
     print(f'Wideo: {VIDEO_CODEC} | cel: {TARGET_SIZE_MB} MB (0 = CRF {CRF}) | analiza: {FIRST_PASS_PRESET} | wynik: {PRESET}')
     for number, line in enumerate(lines, 1):
@@ -935,6 +935,7 @@ def engine_main(argv):
                     run_ffmpeg(build_command(2, two_pass=False), log, work)
 
             conversion_complete=True
+            av_review_messages=[]
             if fallback_one_pass:
                 # Nie podpisuj wyniku ABR jako "2pass". Użyj odrębnej nazwy,
                 # bez nadpisywania wcześniejszych plików przy OVERWRITE=0.
@@ -975,7 +976,8 @@ def engine_main(argv):
                 elif audio_present and not TEST_MODE:
                     for position,track in enumerate(plan['audio']):
                         tolerance=max(.05,2/float(parse_fps(rate or info.get('avg_frame_rate')) or 25)) if gpu_done else None
-                        verify_av_sync(ffprobe,source,temp_output,f"0:{track['index']}",f'0:a:{position}',tolerance=tolerance)
+                        try:verify_av_sync(ffprobe,source,temp_output,f"0:{track['index']}",f'0:a:{position}',tolerance=tolerance)
+                        except AVTimingReview2624 as exc:av_review_messages.append(str(exc))
                 elif audio_present and TEST_MODE:
                     print('Tryb TEST_MODE: pełna kontrola startu/końca AV dotyczy tylko całego filmu.')
             if TARGET_SIZE_MB:
@@ -985,6 +987,7 @@ def engine_main(argv):
                 if abs(delta) > SIZE_TOLERANCE_PERCENT:
                     print('Ostrzeżenie: przekroczono tolerancję rozmiaru; rozmiar jest przybliżony.')
             verify_media_output(ffprobe,temp_output,plan)
+            if av_review_messages:raise AVTimingReview2624(' '.join(av_review_messages))
             check_cancel()
             if OVERWRITE:
                 os.replace(temp_output, output)
@@ -1004,7 +1007,6 @@ def engine_main(argv):
             print(f'Zapisano: {output}')
             engine_event('item_end', status='done', output=str(output), size_mb=output.stat().st_size/1_000_000)
         except (ValueError, OSError) as exc:
-            failed += 1
             review_output=None
             if conversion_complete and temp_output is not None:
                 try:review_output=preserve_encoded_candidate263(temp_output,source)
@@ -1013,7 +1015,11 @@ def engine_main(argv):
                     temp_output=None
                     print('Zachowano ukończony plik do sprawdzenia: '+str(review_output))
             detail=str(exc)+((' Ukończony plik do sprawdzenia: '+str(review_output)) if review_output is not None else '')
-            engine_event('item_end', status='error', message=detail, output=str(review_output) if review_output is not None else '')
+            needs_review=isinstance(exc,AVTimingReview2624) and review_output is not None
+            if needs_review:reviewed+=1
+            else:failed+=1
+            engine_event('item_end', status='review' if needs_review else 'error', message=detail,
+                         output=str(review_output) if review_output is not None else '',verification='needs_review' if needs_review else 'failed')
             message = f'[Wiersz {number}] {detail}'
             print(message, file=sys.stderr)
             with error_log.open('a', encoding='utf-8') as stream:
@@ -1031,11 +1037,14 @@ def engine_main(argv):
         print(message)
         with error_log.open('a', encoding='utf-8') as stream:
             stream.write(message+'\n')
-    engine_event('summary', converted=converted, skipped=skipped, failed=failed)
-    print(f'\nGotowe: {converted} | Pominięte: {skipped} | Błędy: {failed}')
+    engine_event('summary', converted=converted, skipped=skipped, failed=failed,reviewed=reviewed)
+    print(f'\nGotowe: {converted} | Do sprawdzenia A/V: {reviewed} | Pominięte: {skipped} | Błędy: {failed}')
     if failed:
         print(f'Szczegóły: {error_log}')
         return 1
+    if reviewed:
+        print(f'Kontrola wymaga oceny: {error_log}')
+        return 3  # Completed files awaiting review; distinct from success/error.
     error_log.unlink(missing_ok=True)
     return 0
 
@@ -1095,6 +1104,10 @@ class ConversionCancelled(BaseException):
 
 class GPUFinalizationError2622(ValueError):
     """A mux/storage/verification failure is not a GPU driver failure."""
+
+
+class AVTimingReview2624(ValueError):
+    """Timestamp differences require review; they do not prove content desync."""
 
 
 def engine_event(kind, **data):
@@ -3070,7 +3083,7 @@ PRESETS = 'ultrafast superfast veryfast faster fast medium slow slower veryslow 
 VIDEO_EXTENSIONS = {'.mp4','.mkv','.avi','.mov','.ts','.mts','.m2ts','.wmv','.webm','.m4v','.mpg','.mpeg','.vob','.flv','.3gp'}
 STATUS_LABELS = {'waiting':'Oczekuje','analysis':'Analiza','encoding':'Kodowanie',
                  'verify':'Weryfikacja','done':'Gotowe','skipped':'Pominięty',
-                 'error':'Błąd','cancelled':'Przerwano'}
+                 'review':'Do sprawdzenia A/V','error':'Błąd','cancelled':'Przerwano'}
 
 
 def user_config_path():
@@ -4860,7 +4873,7 @@ class ConverterApp:
                 iid=uuid.uuid4().hex
             ids.add(iid)
             status=item.get('status','waiting')
-            if status not in ('waiting','done','skipped','error','cancelled'):
+            if status not in ('waiting','done','skipped','review','error','cancelled'):
                 status='waiting'
             entry={'id':iid,'path':item['path'],'filter':item.get('filter',''),
                            'enabled':bool(item.get('enabled',True)),'status':status,
@@ -4981,6 +4994,7 @@ class ConverterApp:
         if state=='encoding' and runtime:
             label=f"{runtime.get('fraction',0)*100:.0f}% · {runtime.get('number',1)}/{runtime.get('total',1)}"
         elif state=='done':label='Gotowe · 100%'
+        elif state=='review':label='100% · Do sprawdzenia A/V'
         vf=entry.get('filter','')
         if entry.get('settings'):vf=f"[{entry.get('profile_name','Profil')}] "+vf
         repair=normalise_ts_repair(entry.get('ts_repair'))
@@ -5768,7 +5782,7 @@ class ConverterApp:
                 duration=max(0,min(duration-seconds(settings['TEST_START']),seconds(settings['TEST_DURATION'])))
             passes=runtime.get('total',2 if settings['TARGET_SIZE_MB'] else 1)
             weight=duration*passes
-            terminal=entry.get('status') in ('done','error','skipped','cancelled')
+            terminal=entry.get('status') in ('done','review','error','skipped','cancelled')
             fraction=1 if terminal else runtime.get('fraction',0)
             weights.append((weight,fraction))
             if not terminal and entry.get('status')=='waiting':pending.append(weight)
@@ -5863,6 +5877,8 @@ class ConverterApp:
             self.completed+=1
             if entry:
                 entry.update(status=event['status'],output=event.get('output',''),message=event.get('message',''))
+                if event['status'] in ('done','review'):
+                    self.progress_rows.setdefault(entry['id'],{}).update(fraction=1,remaining=0,speed=0)
                 self._refresh_tree()
             self.file_progress['value']=100
             self.percent_var.set('100%')
@@ -5870,6 +5886,8 @@ class ConverterApp:
             self.queue_progress_var.set(f'Kolejka: {self.completed} / {len(self.current_ids)}')
             if event['status']=='error':
                 self._log(event.get('message','Błąd pliku.'),'error')
+            elif event['status']=='review':
+                self._log(event.get('message','Wynik wymaga sprawdzenia A/V.'),'warning')
         elif kind=='summary':
             self.last_result=event
         elif kind=='fatal':
@@ -5910,23 +5928,26 @@ class ConverterApp:
         done=sum(e.get('status')=='done' for e in current)
         skipped=sum(e.get('status')=='skipped' for e in current)
         failed=sum(e.get('status')=='error' for e in current)
+        reviewed=sum(e.get('status')=='review' for e in current)
         if self.fatal_error and not failed:
             failed=1
-        text=f'Gotowe: {done}  •  Pominięte: {skipped}  •  Błędy: {failed}'
+        text=f'Gotowe: {done}  •  Do sprawdzenia A/V: {reviewed}  •  Pominięte: {skipped}  •  Błędy: {failed}'
         if self.was_cancelled:
             text+='  •  Kolejka zatrzymana'
             self.stage_var.set('Zatrzymano konwersję')
         elif self.fatal_error:
             self.stage_var.set('Nie można dokończyć zadania')
             text+='\n'+self.fatal_error
+        elif code==3 and reviewed and not failed:
+            self.stage_var.set('Kodowanie zakończone — wyniki wymagają sprawdzenia A/V')
         elif code:
             self.stage_var.set('Zakończono z błędami — sprawdź dziennik')
         else:
             self.stage_var.set('Konwersja zakończona')
         self.summary_var.set(text)
         self.detail_var.set(text.replace('\n',' • '))
-        self._log(text,'warning' if self.was_cancelled else 'error' if code else 'success')
-        if code and not self.was_cancelled:
+        self._log(text,'warning' if self.was_cancelled or (code==3 and reviewed and not failed) else 'error' if code else 'success')
+        if (code or reviewed) and not self.was_cancelled:
             self._show_logs()
             self.log_tabs.select(0)
         if not self.was_cancelled:
