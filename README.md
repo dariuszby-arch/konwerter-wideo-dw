@@ -1,10 +1,10 @@
-# Konwerter Wideo DW — 2.6.19 MX GPU FONT1
+# Konwerter Wideo DW — 2.6.20 GPU 2PASS
 
 Graficzny konwerter wideo dla Windows i Linuksa: FFmpeg, Intel Quick Sync, H.264/H.265, HEVC 8/10-bit, wybór ścieżek audio, SRT/ASS i teletekst, normalizacja dźwięku oraz montaż.
 
-**Wersja testowa dla MX Linux z 10 grudnia 2026.** Dodano NVIDIA NVENC/NVDEC, VAAPI, sprzętowe skalowanie, diagnostykę kart i tryb dla 2 GB VRAM. Naprawiono Tk/Xft w AppImage, przywracając DejaVu Sans. Zachowano poprawki audio i MKV z FIX2. Szczegóły uruchomienia, testów i ograniczeń: [MX GPU FONT1](docs/MX_GPU_FONT1.md).
+**Wydanie testowe Windows i MX Linux z 11 grudnia 2026.** Dodano analizę całego filmu i drugi etap kodowania GPU CFR do docelowego rozmiaru. Zachowano bazę 2.6.19: QSV/NVENC/VAAPI, dekodowanie i skalowanie sprzętowe, diagnostykę, tryb 2 GB VRAM, Tk/Xft i DejaVu Sans, poprawki audio i MKV. Szczegóły: [GPU 2PASS](docs/GPU_2PASS_2620.md).
 
-Potwierdzona baza FIX2 pozostaje w historii w commicie `ce21a4b`. Nowa wersja jest rozwijana w osobnej gałęzi.
+Potwierdzona baza FIX2 i 2.6.19 pozostają w historii. Nowa wersja jest rozwijana w osobnej gałęzi `feature/gpu-two-stage-size-2.6.20`.
 
 ## Zasada kolejnych wydań
 
@@ -30,15 +30,22 @@ Gotowe wersje EXE i AppImage zawierają Python, FFmpeg, FFprobe i biblioteki. Ni
 - **Dźwięk → Napraw audio w gotowym MKV…**: ponowne przetworzenie audio z oryginału, kopiowanie już zakodowanego obrazu i napisów, osobny wynik.
 - Samodzielny EXE Windows x64 i AppImage Linux x86_64 oraz zachowana obsługa SRT/teletekstu.
 
-## Rozmiar, jakość i szybkość
+## Rozmiar, jakość i szybkość — 2.6.20 GPU 2PASS
 
-| Ustawienie | CPU x264/x265 | Intel QSV |
+Nowa wersja testowa Windows/MX wprowadza analizę **całego filmu**, przed kodowaniem GPU do docelowego rozmiaru. `NVENC multipass` jest mechanizmem pojedynczej klatki i nie realizuje analizy całego filmu. QSV/NVENC/VAAPI nie dostają statystyk x264/x265.
+
+| Ustawienie | CPU x264/x265 | GPU QSV / NVENC / VAAPI |
 | --- | --- | --- |
-| Docelowy rozmiar | Dwa przebiegi | Jeden przebieg VBR, rozmiar przybliżony |
-| Stała jakość | CRF | ICQ lub sprawdzone CQP |
-| Szybkość wyniku | Preset kodowania | Preset QSV; w potwierdzanej konfiguracji `slow` |
+| Docelowy rozmiar | Natywne dwa przebiegi kodeka | Analiza CQP całego filmu, podział budżetu, kodowanie oryginału fragmentami |
+| Stała jakość | CRF | Dotychczasowe CQ / ICQ / CQP |
+| Pierwszy etap GPU | — | Tymczasowy obraz CQP 24; statystyki pakietów, czasów i złożoności |
+| Drugi etap GPU | — | Zróżnicowany bitrate fragmentów na podstawie analizy; łączenie bez rekompresji |
 
-Pole jakości można zmieniać po wybraniu **Stała jakość (CRF / ICQ)**. W trybie docelowego rozmiaru oraz podczas kodowania jest nieaktywne. Pole szybkości analizy pierwszego przebiegu dotyczy dwóch przebiegów CPU.
+Nowa ścieżka GPU 2PASS obsługuje **CFR**. Dokładny montaż oraz VFR zachowują natywne dwa przebiegi CPU w trybie Auto, z jawnym komunikatem. Ręczny GPU zgłasza ograniczenie zamiast zmieniać rytm klatek.
+
+Dźwięk i napisy są przetwarzane na wspólnej osi czasu, bez osobnego kodowania audio każdego fragmentu. Budżet uwzględnia wszystkie wybrane ścieżki oraz rezerwę kontenera. Rozmiar nadal jest przybliżony; kontrola długości, klatek, ścieżek i synchronizacji poprzedza zapis. GUI pokazuje przebiegi 1/2 i 2/2. Każdy enkoder pracuje kolejno, bez równoległych sesji fragmentów. Zachowano tryb 2 GB VRAM.
+
+**Nowy tryb jest testowy.** Weryfikacja bez sprzętu potwierdza planowanie i kompletność obrazu, nie jakość konkretnego GPU. Nie jest to natywne globalne 2-pass kodeka sprzętowego ani gwarancja jakości x265. Potrzebne jest miejsce na analizę CQP i zakodowane fragmenty. Filtry CFR zależne od czasu zachowują pełny kontekst dekodowania, co może wydłużyć pracę. Ręczny GPU zgłasza błąd; Auto może ponowić zadanie innym GPU lub CPU z podaniem przyczyny. Szczegóły: [GPU 2PASS](docs/GPU_2PASS_2620.md).
 
 ## Testy i ograniczenia
 

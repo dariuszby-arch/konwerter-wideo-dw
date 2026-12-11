@@ -42,12 +42,12 @@ static void pump(void) {
     MSG message;while(PeekMessageW(&message,NULL,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
 }
 static void show_preparing(void) {
-    preparation_window=CreateWindowExW(WS_EX_TOPMOST,L"STATIC",L"Konwerter Wideo GPU 2.6.19\n\nPrzygotowanie pierwszego uruchomienia...\nProgram sam rozpakowuje wszystkie skladniki.",
+    preparation_window=CreateWindowExW(WS_EX_TOPMOST,L"STATIC",L"Konwerter Wideo GPU 2.6.20\n\nPrzygotowanie pierwszego uruchomienia...\nProgram sam rozpakowuje wszystkie skladniki.",
         WS_OVERLAPPED|WS_CAPTION|WS_VISIBLE|SS_CENTER, CW_USEDEFAULT,CW_USEDEFAULT,520,160,NULL,NULL,GetModuleHandleW(NULL),NULL);
     if(preparation_window){ShowWindow(preparation_window,SW_SHOW);UpdateWindow(preparation_window);pump();}
 }
 static void diagnostic(const wchar_t *stage,DWORD error,const wchar_t *path) {
-    wchar_t text[4096]=L"Konwerter Wideo 2.6.19 GPU FONT1\r\n\r\n",number[32],system[1024]=L"";
+    wchar_t text[4096]=L"Konwerter Wideo 2.6.20 GPU 2PASS\r\n\r\n",number[32],system[1024]=L"";
     wsprintfW(number,L"%lu",error);
     FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM|FORMAT_MESSAGE_IGNORE_INSERTS,NULL,error,0,system,COUNT(system),NULL);
     add_text(text,COUNT(text),stage);add_text(text,COUNT(text),L"\r\nWin32: ");add_text(text,COUNT(text),number);
@@ -59,7 +59,7 @@ static void diagnostic(const wchar_t *stage,DWORD error,const wchar_t *path) {
         add_text(text,COUNT(text),L"\r\n\r\nDziennik: ");add_text(text,COUNT(text),log_path);
     }
     if(preparation_window){DestroyWindow(preparation_window);preparation_window=NULL;}
-    MessageBoxW(NULL,text,L"Konwerter Wideo - blad uruchamiania 2.6.19",MB_ICONERROR);
+    MessageBoxW(NULL,text,L"Konwerter Wideo - blad uruchamiania 2.6.20",MB_ICONERROR);
 }
 static BOOL safe_name(wchar_t *name) {
     if(!name[0]||name[0]==L'/'||name[0]==L'\\')return FALSE;
@@ -141,7 +141,7 @@ int WINAPI wWinMain(HINSTANCE a,HINSTANCE b,PWSTR c,int d) {
     DWORD length=GetModuleFileNameW(NULL,exe,COUNT(exe));if(!length||length>=COUNT(exe))return 2;
     if(FAILED(SHGetFolderPathW(NULL,CSIDL_LOCAL_APPDATA|CSIDL_FLAG_CREATE,NULL,SHGFP_TYPE_CURRENT,base))){diagnostic(L"Nie mozna znalezc folderu danych aplikacji",ERROR_PATH_NOT_FOUND,NULL);return 2;}
     wchar_t common[MAX_PATH];if(!path_join(common,COUNT(common),base,L"KWD")||!directory(common))return 2;
-    path_join(log_path,COUNT(log_path),common,L"start_GPU_2_6_19.log");
+    path_join(log_path,COUNT(log_path),common,L"start_GPU_2_6_20.log");
     if(!path_join(cache_root,COUNT(cache_root),common,PAYLOAD_DIRECTORY)||!directory(cache_root)){diagnostic(L"Nie mozna przygotowac folderu programu",GetLastError(),cache_root);return 2;}
     add_text(mutex_name,COUNT(mutex_name),PAYLOAD_MUTEX);
     HANDLE mutex=CreateMutexW(NULL,FALSE,mutex_name);

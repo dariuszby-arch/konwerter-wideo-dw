@@ -1,0 +1,7 @@
+{
+  "ok": true,
+  "tests": 34,
+  "command": "python3 -m unittest discover -s tests -p 'test_*.py' -v",
+  "physical_GPU_tested": false,
+  "notes": "Realne FFmpeg w te\u015bcie orkiestracji; programowe zast\u0119pstwo enkodera. Nie jest to test GPU."
+}

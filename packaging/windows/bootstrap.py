@@ -15,7 +15,7 @@ except Exception:
     error=traceback.format_exc()
     folder=Path(os.environ.get('LOCALAPPDATA',str(root)))/'KonwerterWideo'
     folder.mkdir(parents=True,exist_ok=True)
-    log=folder/'start_2_6_19_GPU.log'
+    log=folder/'start_2_6_20_GPU.log'
     log.write_text(error,encoding='utf-8')
     import ctypes
     ctypes.windll.user32.MessageBoxW(0,'Nie można uruchomić programu. Szczegóły:\n'+str(log)+'\n\n'+error[-1000:],'Konwerter Wideo',0x10)

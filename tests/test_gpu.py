@@ -50,7 +50,7 @@ class EncoderTests(unittest.TestCase):
         profile=m.profile_settings({'VIDEO_CODEC':'libx265','TARGET_SIZE_MB':200})
         self.assertEqual(profile['VIDEO_ENCODER'],m.ENCODER_AUTO)
         self.assertEqual(profile['VIDEO_DEPTH'],m.DEPTH_SOURCE)
-        self.assertIn('_Auto_GPU_CPU_',m.output_suffix(dict(m.DEFAULTS,**profile)))
+        self.assertIn('_Auto_2pass_',m.output_suffix(dict(m.DEFAULTS,**profile)))
     def test_reject_h264_ten_bit(self):
         self.set(VIDEO_CODEC='libx264',VIDEO_DEPTH='10-bit (HEVC)')
         with self.assertRaisesRegex(ValueError,'10-bit'):m.validate()

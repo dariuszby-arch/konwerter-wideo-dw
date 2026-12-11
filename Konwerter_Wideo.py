@@ -448,7 +448,7 @@ def video_metadata(ffprobe, source):
     """FPS i metadane kolorów wideo; ułamki zachowują 25 i 30000/1001."""
     selector = VIDEO_STREAM.removeprefix('0:').rstrip('?')
     raw = capture([ffprobe, '-v', 'error', '-select_streams', selector,
-                   '-show_entries', 'stream=codec_name,r_frame_rate,avg_frame_rate,color_transfer,color_primaries,color_space,width,height,pix_fmt,bits_per_raw_sample',
+                   '-show_entries', 'stream=codec_name,r_frame_rate,avg_frame_rate,start_time,color_transfer,color_primaries,color_space,width,height,pix_fmt,bits_per_raw_sample',
                    '-of', 'json', str(source)])
     streams = json.loads(raw).get('streams', [])
     require(len(streams) == 1, f'Nie udało się odczytać parametrów obrazu: {source}')
@@ -711,7 +711,7 @@ def engine_main(argv):
             if TEST_MODE:
                 _CURRENT_DURATION = max(0, min(_CURRENT_DURATION-seconds(TEST_START), seconds(TEST_DURATION)))
                 require(_CURRENT_DURATION > 0, 'Początek próbki wypada za końcem filmu.')
-            engine_event('source_info',duration=_CURRENT_DURATION,passes=1 if _VIDEO_BACKEND2618["gpu"] or not TARGET_SIZE_MB else 2,
+            engine_event('source_info',duration=_CURRENT_DURATION,passes=2 if TARGET_SIZE_MB else 1,
                          codec=VIDEO_CODEC,preset=PRESET)
             is_ts = source.suffix.lower() in ('.ts', '.mts', '.m2ts')
             repair_filters = video_repair_filters(info) if is_ts else []
@@ -754,9 +754,13 @@ def engine_main(argv):
             log = work/'ffmpeg.log'
             prepare_teletext_subtitles(ffmpeg,source,plan,work)
             prepare_ts_plan(ffmpeg,source,plan,work,{key:globals()[key] for key in SETTINGS_KEYS},source_duration)
+            if TARGET_SIZE_MB and _VIDEO_BACKEND2618['gpu'] and VIDEO_FPS_MODE!='cfr':
+                reason='Dokładny montaż / VFR wymaga zachowania nieregularnych czasów klatek. GPU 2PASS 2.6.20 obsługuje CFR. Wybierz CPU (2 przebiegi) albo CFR dla materiału bez dokładnego montażu.'
+                require(VIDEO_ENCODER==ENCODER_AUTO,reason)
+                _VIDEO_BACKEND2618=cpu_backend2618(_VIDEO_BACKEND2618['depth'],reason+' Auto wybiera dwa przebiegi CPU.')
             if plan.get('timeline'):
                 _CURRENT_DURATION=plan['timeline']['duration']
-                engine_event('source_info',duration=_CURRENT_DURATION,passes=1 if _VIDEO_BACKEND2618["gpu"] or not TARGET_SIZE_MB else 2,codec=VIDEO_CODEC,preset=PRESET)
+                engine_event('source_info',duration=_CURRENT_DURATION,passes=2 if TARGET_SIZE_MB else 1,codec=VIDEO_CODEC,preset=PRESET)
             bitrate, expected = 0, 0
             if TARGET_SIZE_MB:
                 bitrate, expected, duration = media_budget(ffprobe, source, plan, audio_rate)
@@ -824,8 +828,12 @@ def engine_main(argv):
             failed_gpu=set()
             while _VIDEO_BACKEND2618['gpu']:
                 try:
-                    engine_event('pass',number=1,total=1,fallback=False)
-                    run_ffmpeg(build_command(2,two_pass=False),log,work)
+                    if TARGET_SIZE_MB:
+                        run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,
+                                             temp_output,work,log,info,rate)
+                    else:
+                        engine_event('pass',number=1,total=1,fallback=False)
+                        run_ffmpeg(build_command(2,two_pass=False),log,work)
                     gpu_done=True
                     break
                 except (ValueError,OSError) as exc:
@@ -861,6 +869,8 @@ def engine_main(argv):
                                 require(frames == first_frames,
                                         f'Niezgodna liczba klatek: {first_frames} / {frames}.')
                     except (ValueError, OSError) as pass_error:
+                        if VIDEO_ENCODER!=ENCODER_CPU:
+                            raise ValueError('Nie udało się wykonać pełnych dwóch przebiegów. Nie zapisuję wyniku jednoprzebiegowego w trybie GPU / Auto. '+str(pass_error)) from pass_error
                         # Uszkodzone TS mogą podać inną liczbę klatek przy kolejnym
                         # dekodowaniu. Nie obcinamy wyniku: ponawiamy jako ABR, 1 przebieg.
                         print(f'Uwaga: kodowanie 2-przebiegowe nie powiodło się: {pass_error}')
@@ -989,7 +999,7 @@ import time
 import traceback
 import uuid
 
-APP_VERSION = '2.6.19 GPU FONT1' if os.name=='nt' else '2.6.19 MX GPU FONT1'
+APP_VERSION = '2.6.20 GPU 2PASS' if os.name=='nt' else '2.6.20 MX GPU 2PASS'
 # Zasoby EXE / AppImage mogą być rozpakowane w katalogu tymczasowym. Gotowe filmy
 # i ustawienia nie mogą być tam zapisywane.
 BUNDLE_DIR = Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
@@ -1037,6 +1047,13 @@ def engine_event(kind, **data):
         CURRENT_EVENT['index'] = data['index']
     if kind == 'pass':
         _PASS_NUMBER, _PASS_TOTAL = data['number'], data['total']
+    context=globals().get('_GPU_PROGRESS2620')
+    if kind=='progress' and context:
+        elapsed=min(context['length'],data.get('seconds',0))
+        data['seconds']=context['start']+elapsed
+        data['duration']=context['duration']
+        data['fraction']=min(.99,(1+data['seconds']/context['duration'])/2)
+        data['wall_seconds']=time.monotonic()-context['started']
     event = {'type': kind, 'index': CURRENT_EVENT['index'], **data}
     if _emit_callback:
         _emit_callback(event)
@@ -3319,7 +3336,12 @@ koduje wybrany enkoder GPU. Dziennik podaje faktyczną ścieżkę i przyczynę p
 Ręcznie wybrany enkoder GPU zgłasza błąd zamiast samoczynnie przejść na kodowanie CPU.</p>
 <p>Dla GTX 1050 z 2 GB VRAM pozostaw Pamięć GPU: Oszczędny (2 GB). HEVC zachowuje
 wybraną głębię 10 bitów; MP4/MOV z automatycznym tagiem otrzymują hvc1.
-Sprzętowy VBR używa jednego przebiegu, a rozmiar jest przybliżony. Skale jakości
+Tryb docelowego rozmiaru używa dwóch pełnych etapów: analizy GPU CQP całego filmu,
+a następnie kodowania z oryginału z bitrate dobranym do złożoności fragmentów.
+Nie jest to natywne kodowanie 2-pass x264/x265 ani multipass pojedynczej klatki NVENC.
+Fragmenty obrazu CFR są łączone bez rekompresji; dźwięk jest przetwarzany ciągle.
+Dokładny montaż / VFR: Auto wybiera dwa przebiegi CPU; ręczny GPU zgłasza ograniczenie.
+Wersja 2.6.20: nowy tryb GPU wymaga sprawdzenia na fizycznej karcie. Rozmiar jest przybliżony. Skale jakości
 CRF, CQ, ICQ i CQP nie są równoważne.</p></section>"""
     content=content.replace(b'</body>',gpu_help.encode('utf-8')+b'</body>')
     folder = Path(directory) if directory is not None else user_config_path().parent/'pomoc'
@@ -4436,13 +4458,13 @@ class ConverterApp:
 
     def _mode_changed(self):
         mode=self.vars['VIDEO_ENCODER'].get()
-        self.mode_status.set(('Docelowy rozmiar: CPU — 2 przebiegi; GPU — 1 przebieg VBR, rozmiar przybliżony.' if self.mode.get()=='size'
+        self.mode_status.set(('Docelowy rozmiar: 2 przebiegi — analiza całego filmu i kodowanie. GPU: podział bitrate między fragmenty.' if self.mode.get()=='size'
                              else 'Stała jakość: CPU — CRF; NVIDIA — CQ; VAAPI — CQP; QSV — ICQ/CQP. Skale nie są równoważne.')+' Faktyczny enkoder pojawi się po teście sprzętu.')
         if self.running:
             return
         self.field_TARGET_SIZE_MB.state(['!disabled'] if self.mode.get()=='size' else ['disabled'])
         self.field_CRF.state(['disabled'] if self.mode.get()=='size' else ['!disabled'])
-        self.field_FIRST_PASS_PRESET.state(['!disabled','readonly'] if self.mode.get()=='size' and mode==ENCODER_CPU else ['disabled'])
+        self.field_FIRST_PASS_PRESET.state(['!disabled','readonly'] if self.mode.get()=='size' else ['disabled'])
 
     def _bind_settings_wheel(self):
         # Obsłuż kółko przed klasą Combobox, która inaczej zmienia wybraną wartość.
@@ -12275,12 +12297,12 @@ def video_options(pass_number,bitrate,sync,two_pass=True):
 
 def announce_encoder2618():
     b=_VIDEO_BACKEND2618
-    passes=1 if b['gpu'] or not TARGET_SIZE_MB else 2
+    passes=2 if TARGET_SIZE_MB else 1
     print('Faktyczny enkoder: '+b['label'])
     if b.get('reason'):print('Uwaga: '+b['reason'])
     if b['gpu']:
         print(b.get('pipeline','Kodowanie GPU; analiza, audio i pozostałe filtry zależą od wybranej ścieżki.'))
-        print('Docelowy rozmiar: 1 przebieg VBR; wynik jest przybliżony.' if TARGET_SIZE_MB else
+        print('Docelowy rozmiar: 2 przebiegi GPU — analiza całego filmu (CQP), następnie kodowanie oryginału z podziałem bitrate na fragmenty. Rozmiar jest przybliżony.' if TARGET_SIZE_MB else
               f'Jakość GPU: {b.get("quality_mode","ICQ")} {CRF}; skala nie jest równoważna CRF x264/x265.')
         if b.get('preset')!=PRESET:print(f'Preset GPU: {PRESET} → {b["preset"]}.')
     engine_event('encoder',label=b['label'],gpu=b['gpu'],codec=b['codec'],depth=b['depth'],
@@ -12295,6 +12317,10 @@ def output_suffix(settings):
     mode=settings.get('VIDEO_ENCODER',ENCODER_AUTO)
     for selected,name in ((ENCODER_NVENC,'NVENC'),(ENCODER_VAAPI,'VAAPI')):
         if mode==selected:result=result.replace('_Auto_GPU_CPU_',f'_{name}_VBR_1pass_').replace('_Auto_Q_',f'_{name}_Q_')
+    if settings['TARGET_SIZE_MB']:
+        for name in ('QSV','NVENC','VAAPI'):
+            result=result.replace(f'_{name}_VBR_1pass_',f'_{name}_GPU_2pass_')
+        result=result.replace('_Auto_GPU_CPU_','_Auto_2pass_')
     return result
 
 
@@ -12491,6 +12517,202 @@ def launch_finished_audio_repair(app):
         except queue.Empty:pass
         if window.winfo_exists():window.after(100,poll)
     window.after(100,poll)
+
+
+# Application-level whole-movie analysis for hardware encoders. Hardware frame
+# multipass does not consume a whole-file stats log; never pass x264/x265 stats
+# to NVENC/QSV/VAAPI. All final pictures are encoded from the original source.
+_GPU_PROGRESS2620=None
+GPU_PART_SECONDS2620=10.0
+
+
+def remove_options2620(args,names):
+    result=[];i=0
+    while i<len(args):
+        if args[i] in names:i+=2
+        else:result.append(args[i]);i+=1
+    return result
+
+
+def gpu_analysis_options2620(bitrate,sync):
+    b=_VIDEO_BACKEND2618
+    result=remove_options2620(video_options(2,bitrate,sync,False),
+        {'-b:v','-maxrate','-bufsize','-rc','-rc_mode','-cq','-qp','-q:v','-global_quality:v','-preset','-tag:v'})
+    kind=b.get('kind','qsv')
+    if kind=='nvenc':result+=['-preset',nvenc_preset2619(FIRST_PASS_PRESET),'-rc','constqp','-qp','24']
+    elif kind=='vaapi':result+=['-rc_mode','CQP','-qp','24']
+    else:result+=['-preset',qsv_preset2618(FIRST_PASS_PRESET),'-q:v','24']
+    return result
+
+
+def gpu_packet_stats2620(ffprobe,path):
+    data=json.loads(capture([ffprobe,'-v','error','-select_streams','v:0','-show_packets',
+        '-show_entries','packet=pts_time,duration_time,size','-of','json',str(path)]))
+    packets=[]
+    for p in data.get('packets',[]):
+        try:pts=float(p['pts_time']);length=float(p.get('duration_time') or 0);size=int(p['size'])
+        except (KeyError,ValueError,TypeError):raise ValueError('Analiza GPU: brak poprawnych czasów lub wielkości pakietów.')
+        require(math.isfinite(pts) and math.isfinite(length) and length>=0 and size>0,'Nieprawidłowe statystyki analizy GPU.')
+        packets.append(dict(pts=pts,duration=length,size=size))
+    packets.sort(key=lambda p:p['pts'])
+    require(packets,'Analiza GPU nie zwróciła żadnej klatki.')
+    require(all(b['pts']>a['pts'] for a,b in zip(packets,packets[1:])),'Analiza GPU: niejednoznaczne czasy klatek.')
+    return packets
+
+
+def gpu_allocate2620(parts,bitrate):
+    """Bounded complexity-weighted allocation; conserve the complete bit budget."""
+    require(parts and bitrate>0,'Brak budżetu obrazu do drugiego przebiegu.')
+    duration=sum(p['duration'] for p in parts)
+    require(duration>0 and all(p['duration']>0 and p['bytes']>0 for p in parts),'Nieprawidłowe fragmenty analizy GPU.')
+    weights=[(p['bytes']/p['duration'])**.7 for p in parts]
+    low,high=0.,max(bitrate*3/w for w in weights)
+    for _ in range(80):
+        middle=(low+high)/2
+        used=sum(min(bitrate*3,max(bitrate*.35,middle*w))*p['duration'] for w,p in zip(weights,parts))
+        if used<bitrate*duration:low=middle
+        else:high=middle
+    return [dict(p,bitrate=max(1,int(min(bitrate*3,max(bitrate*.35,high*w))))) for p,w in zip(parts,weights)]
+
+
+def gpu_parts2620(packets,bitrate,step=GPU_PART_SECONDS2620):
+    require(step>0,'Długość fragmentu analizy musi być dodatnia.')
+    first=packets[0]['pts'];last=packets[-1]
+    delta=last['duration'] or (packets[-1]['pts']-packets[-2]['pts'] if len(packets)>1 else .04)
+    end=last['pts']+delta
+    parts=[];start=0
+    for i in range(1,len(packets)+1):
+        if i<len(packets) and packets[i]['pts']-packets[start]['pts']<step:continue
+        finish=packets[i]['pts'] if i<len(packets) else end
+        parts.append(dict(first_frame=start,end_frame=i,start=packets[start]['pts']-first,
+                          duration=finish-packets[start]['pts'],bytes=sum(p['size'] for p in packets[start:i])))
+        start=i
+    return gpu_allocate2620(parts,bitrate)
+
+
+def gpu_video_base2620(base,plan,work,name,extra=''):
+    result=accelerated_base2619(base,_VIDEO_BACKEND2618,plan)
+    mapping=result[result.index('-map')+1]
+    graph_option=next((x for x in ('-filter_complex_script','-/filter_complex') if x in result),None)
+    if graph_option:
+        index=result.index(graph_option)+1;original=Path(result[index]);text=original.read_text(encoding='utf-8')
+        if extra:
+            text+=';'+mapping+extra+'[gpupassvideo]'
+            result[result.index('-map')+1]='[gpupassvideo]'
+        # Audio graph outputs must be connected, even during video-only passes.
+        for track in plan['audio']:
+            label=track.get('input_map','')
+            if label.startswith('['):text+=';'+label+'anullsink'
+        graph=work/(name+'.filters.txt');graph.write_text(text,encoding='utf-8');result[index]=str(graph)
+    elif extra:
+        if '-vf' in result:result[result.index('-vf')+1]+=','+extra
+        else:result+=['-vf',extra]
+    return result
+
+
+def gpu_mux_base2620(base,plan,work):
+    result=list(base)
+    mapping=result[result.index('-map')+1]
+    result=remove_options2620(result,{'-map','-vf'})
+    option=next((x for x in ('-filter_complex_script','-/filter_complex') if x in result),None)
+    if option:
+        at=result.index(option)+1;graph=work/'gpu-mux.filters.txt'
+        graph.write_text(Path(result[at]).read_text(encoding='utf-8')+';'+mapping+'nullsink',encoding='utf-8')
+        result[at]=str(graph)
+    return result
+
+
+def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,output,work,log,info,rate=None):
+    global _GPU_PROGRESS2620
+    check_cancel()
+    require(VIDEO_FPS_MODE=='cfr','GPU 2PASS obsługuje CFR. Dokładne znaczniki VFR wymagają dwóch przebiegów CPU.')
+    settings={k:globals()[k] for k in SETTINGS_KEYS}
+    analysis=work/'gpu-analysis.mkv'
+    # Explicit FPS filter before the frame-range trims makes CFR analysis and
+    # encoding select the same pictures. VFR retains its original timestamps.
+    fps=rate or next((x for x in (info.get('avg_frame_rate'),info.get('r_frame_rate')) if x and parse_fps(x)),None) or '25'
+    if VIDEO_FPS_MODE=='cfr':
+        try:require(Fraction(fps)>0,'Brak poprawnego FPS do analizy GPU.')
+        except (ValueError,ZeroDivisionError):raise ValueError('Brak poprawnego FPS do analizy GPU.')
+    common='fps='+str(fps)+':start_time=0' if VIDEO_FPS_MODE=='cfr' else ''
+    engine_event('pass',number=1,total=2,fallback=False)
+    engine_event('stage',text='Przebieg 1/2: analiza całego filmu na GPU',status='analysis')
+    print('Przebieg 1/2: analiza GPU CQP 24; wynik analizy nie będzie źródłem obrazu końcowego.')
+    command=gpu_video_base2620(base,plan,work,'gpu-analysis',common)
+    analysis_sync=['-fps_mode:v','passthrough'] if VIDEO_FPS_MODE=='cfr' else sync
+    command+=gpu_analysis_options2620(bitrate,analysis_sync)+['-an','-sn','-dn','-avoid_negative_ts','disabled','-f','matroska',str(analysis)]
+    run_ffmpeg(command,log,work)
+    packets=gpu_packet_stats2620(ffprobe,analysis)
+    parts=gpu_parts2620(packets,bitrate)
+    total=sum(p['duration'] for p in parts);offset=packets[0]['pts']
+    require(abs(total-_CURRENT_DURATION)<=max(.5,_CURRENT_DURATION*.002),'Analiza GPU nie obejmuje pełnej długości filmu.')
+    stats=dict(method='whole_movie_cqp_then_segment_vbr',version=APP_VERSION,analysis_qp=24,
+               encoder=_VIDEO_BACKEND2618['codec'],frames=len(packets),duration=total,video_start=offset,parts=parts)
+    atomic_json(work/'gpu-two-pass.json',stats)
+    engine_event('gpu_analysis',**stats)
+    print(f'Analiza zakończona: {len(packets)} klatek, {len(parts)} fragmentów; budżet obrazu {bitrate} kb/s.')
+    analysis.unlink()  # No second-generation encoding; only its statistics survive.
+    engine_event('pass',number=2,total=2,fallback=False)
+    started=time.monotonic();files=[]
+    fast_seek=(VIDEO_FPS_MODE=='cfr' and not TEST_MODE and not plan.get('timeline')
+        and not plan.get('ts_repair',{}).get('enabled') and abs(offset)<.00001
+        and str(info.get('start_time','')) in ('0','0.0','0.000000')
+        and _VIDEO_BACKEND2618.get('filter_override') is not None
+        and not any(x in base[:base.index('-i')] for x in ('-ss','-copyts','-itsoffset')))
+    try:
+        for number,part in enumerate(parts):
+            check_cancel()
+            engine_event('stage',text=f'Przebieg 2/2: kodowanie GPU, fragment {number+1}/{len(parts)}',status='encoding')
+            _GPU_PROGRESS2620=dict(start=part['start'],length=part['duration'],duration=total,started=started)
+            segment_base=list(base)
+            first,last=part['first_frame'],part['end_frame']
+            if fast_seek:
+                # Only a tested, stateless hardware scale/format chain may seek
+                # directly. Time-dependent filters/edit graphs keep full context.
+                position=float(Fraction(first,1)/Fraction(fps))
+                at=segment_base.index('-i');segment_base[at:at]=['-ss',f'{position:.9f}']
+                first,last=0,last-first
+            trim=f'trim=start_frame={first}:end_frame={last},setpts=PTS-STARTPTS'
+            extra=','.join(filter(None,[common,trim]))
+            segment=work/f'gpu-part-{number:06d}.mkv'
+            command=gpu_video_base2620(segment_base,plan,work,f'gpu-part-{number:06d}',extra)
+            # Segment timestamps already describe exactly the selected pictures.
+            command+=remove_options2620(video_options(2,part['bitrate'],['-fps_mode:v','passthrough'],False),{'-tag:v'})
+            command+=['-an','-sn','-dn','-avoid_negative_ts','disabled','-f','matroska',str(segment)]
+            run_ffmpeg(command,log,work)
+            actual=gpu_packet_stats2620(ffprobe,segment)
+            require(len(actual)==part['end_frame']-part['first_frame'],
+                    'Drugi przebieg GPU ma inną liczbę klatek niż analiza. Nie zapisuję niekompletnego filmu.')
+            part['encoded_bytes']=sum(p['size'] for p in actual)
+            files.append(segment)
+        # Concat paths are generated ASCII basenames in our private work dir.
+        concat=work/'gpu-parts.ffconcat'
+        concat.write_text('ffconcat version 1.0\n'+''.join(
+            f"file {p.name}\nduration {part['duration']:.9f}\n" for p,part in zip(files,parts)),encoding='utf-8')
+        _GPU_PROGRESS2620=dict(start=total,length=0,duration=total,started=started)
+        engine_event('stage',text='Łączenie obrazu bez rekompresji; dźwięk i napisy',status='encoding')
+        command=gpu_mux_base2620(base,plan,work)
+        input_count=command.count('-i')
+        # Insert a new INPUT before output-scoped maps/filters/time limits.
+        last_input=max(i for i,x in enumerate(command) if x=='-i')+2
+        command[last_input:last_input]=['-itsoffset',f'{offset:.9f}','-f','concat','-safe','1','-i',str(concat)]
+        command+=['-map',f'{input_count}:v:0','-c:v','copy']
+        tag=VIDEO_TAG
+        if tag=='auto':tag=('hvc1' if VIDEO_CODEC=='libx265' else 'avc1') if OUTPUT_FORMAT in ('mp4','mov') else ''
+        if tag:command+=['-tag:v',tag]
+        command+=media_output_options(plan,audio_filter,settings)
+        if MOVFLAGS:command+=['-movflags',MOVFLAGS]
+        command+=['-avoid_negative_ts','disabled','-f',OUTPUT_FORMAT,str(output)]
+        run_ffmpeg(command,log,work)
+        final=gpu_packet_stats2620(ffprobe,output)
+        require(len(final)==len(packets),'Po połączeniu fragmentów zmieniła się liczba klatek. Nie zapisuję wyniku.')
+        actual_duration=final[-1]['pts']+(final[-1]['duration'] or packets[-1]['duration'])-final[0]['pts']
+        require(abs(actual_duration-total)<=max(.05,total*.0001),'Po połączeniu powstała przerwa w obrazie. Nie zapisuję wyniku.')
+        atomic_json(work/'gpu-two-pass.json',stats)
+        engine_event('gpu_two_pass_complete',frames=len(final),parts=len(parts),duration=actual_duration,
+                     video_bytes=sum(p['size'] for p in final),analysis_used=True,original_source=True)
+    finally:
+        _GPU_PROGRESS2620=None
 
 
 def main():

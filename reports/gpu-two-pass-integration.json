@@ -1,0 +1,56 @@
+{
+  "physical_GPU_tested": false,
+  "software_encoder_substitution": true,
+  "checks": [
+    {
+      "name": "main10_mp4",
+      "frames": 530,
+      "parts": 3,
+      "Main10": true,
+      "audio": true,
+      "subtitles": true,
+      "output_MB": 0.509461,
+      "selected_full_movie_target_MB": 0.5,
+      "sample": false,
+      "CPU_two_pass_for_exact_edit": false,
+      "original_unchanged": true,
+      "temporary_files_cleaned": true
+    },
+    {
+      "name": "edit_main10_mkv",
+      "frames": 495,
+      "parts": 0,
+      "Main10": true,
+      "audio": true,
+      "subtitles": true,
+      "output_MB": 0.50972,
+      "selected_full_movie_target_MB": 0.5,
+      "sample": false,
+      "CPU_two_pass_for_exact_edit": true,
+      "original_unchanged": true,
+      "temporary_files_cleaned": true
+    },
+    {
+      "name": "sample",
+      "frames": 275,
+      "parts": 2,
+      "Main10": true,
+      "audio": true,
+      "subtitles": true,
+      "output_MB": 0.257044,
+      "selected_full_movie_target_MB": 0.5,
+      "sample": true,
+      "CPU_two_pass_for_exact_edit": false,
+      "original_unchanged": true,
+      "temporary_files_cleaned": true
+    },
+    {
+      "name": "manual_GPU_failure_preserves_existing_output",
+      "ok": true
+    },
+    {
+      "name": "auto_GPU_failure_restarts_complete_CPU_two_pass",
+      "ok": true
+    }
+  ]
+}
