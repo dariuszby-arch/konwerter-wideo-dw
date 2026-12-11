@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "FFmpeg": "ffmpeg version 5.1.9-0+deb12u1 Copyright (c) 2000-2026 the FFmpeg developers",
+  "source": "synthetic MP4, 44min, 96x64/25fps, AAC, no subtitles",
+  "output": "Matroska",
+  "parts": 264,
+  "user_hang_reproduced": false,
+  "physical_GPU_tested": false,
+  "segments_from_software_encoder": true,
+  "runs": [
+    {
+      "fixed": false,
+      "wall_seconds": 56.6,
+      "frames": 66000,
+      "ok": true
+    },
+    {
+      "fixed": true,
+      "wall_seconds": 55.498,
+      "frames": 66000,
+      "ok": true
+    }
+  ]
+}

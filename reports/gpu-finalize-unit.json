@@ -1,0 +1,21 @@
+{
+  "version": "2.6.22 GPU 2PASS FIX2",
+  "ok": true,
+  "tests": 49,
+  "physical_GPU_tested": false,
+  "software_encoder_substitution": true,
+  "cancel_mux": true,
+  "stalled_mux_stopped": true,
+  "Auto_does_not_retry_finalization_error": true,
+  "short_job_FPS_nonzero": true,
+  "independent_mux_clock": true,
+  "MP4_no_subtitles": true,
+  "video_only_metadata_preserved": true,
+  "AV_sync_checked": true,
+  "P010_and_continuous_filters_regressions_passed": true,
+  "FFmpeg": "bundled",
+  "FFmpeg_5_1_9_finalize_tests": 9,
+  "FFmpeg_5_1_9_MKV_normalized_audio": true,
+  "quality_improvement_validated": false,
+  "user_hang_reproduced": false
+}

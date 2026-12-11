@@ -1,0 +1,64 @@
+{
+  "ok": true,
+  "total_unit_tests": 53,
+  "physical_GPU_tested": false,
+  "software_encoder_substitution": true,
+  "independent_zeroing_rejected": true,
+  "runs": [
+    {
+      "video_delay": 0,
+      "audio_delay": 0.7,
+      "sample_start": null,
+      "source_markers_relative_video": [
+        2.6949780000004466,
+        11.194978000000447,
+        19.694978000000447
+      ],
+      "output_markers_relative_video": [
+        2.6879999999999997,
+        11.188,
+        19.688
+      ],
+      "max_marker_error": 0.006978000000447793,
+      "frames": 530,
+      "all_video_pixels_identical": true,
+      "normalization_enabled": true
+    },
+    {
+      "video_delay": 0.4,
+      "audio_delay": 0,
+      "sample_start": null,
+      "source_markers_relative_video": [
+        1.5949780000000828,
+        10.094978000000083,
+        18.594978000000083
+      ],
+      "output_markers_relative_video": [
+        1.5879999999999999,
+        10.088000000000001,
+        18.587999999999997
+      ],
+      "max_marker_error": 0.006978000000085416,
+      "frames": 530,
+      "all_video_pixels_identical": true,
+      "normalization_enabled": true
+    },
+    {
+      "video_delay": 0.4,
+      "audio_delay": 0,
+      "sample_start": 3,
+      "source_markers_relative_video": [
+        7.505,
+        16.005
+      ],
+      "output_markers_relative_video": [
+        7.4879999999999995,
+        15.988
+      ],
+      "max_marker_error": 0.017000000000000348,
+      "frames": 425,
+      "all_video_pixels_identical": true,
+      "normalization_enabled": true
+    }
+  ]
+}

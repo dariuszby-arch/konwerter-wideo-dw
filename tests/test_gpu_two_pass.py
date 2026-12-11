@@ -52,7 +52,7 @@ class TwoPass(unittest.TestCase):
         events=[];m._emit_callback=events.append
         m._GPU_PROGRESS2620=dict(start=10,length=10,duration=25,started=m.time.monotonic())
         m.engine_event('progress',seconds=2,duration=25,fraction=.54,wall_seconds=1)
-        self.assertEqual(events[-1]['seconds'],12);self.assertAlmostEqual(events[-1]['fraction'],.74)
+        self.assertEqual(events[-1]['seconds'],12);self.assertAlmostEqual(events[-1]['fraction'],.716)
     def test_cancel_is_not_an_encoder_error(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/'cancel';path.touch();m._CANCEL_PATH=str(path)

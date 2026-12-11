@@ -282,7 +282,7 @@ def stream_timing(ffprobe, path, selector):
     """
     raw = capture([ffprobe, '-v', 'error', '-select_streams',
                    selector.removeprefix('0:').rstrip('?'), '-show_entries',
-                   'stream=codec_type,start_time,duration', '-of', 'json', str(path)])
+                   'stream=index,codec_type,start_time,duration:stream_tags=DURATION', '-of', 'json', str(path)])
     streams = json.loads(raw).get('streams', [])
     if len(streams) != 1:
         return None
@@ -297,8 +297,37 @@ def stream_timing(ffprobe, path, selector):
     duration = parse_float(item.get('duration'))
     if duration is not None and duration <= 0:
         duration = None
-    return {'start': start, 'duration': duration,
+    # Matroska's DURATION tag is an absolute end timestamp, not a length.
+    end=parse_float(item.get('tags',{}).get('DURATION'))
+    if end is None:
+        try:end=seconds(item.get('tags',{}).get('DURATION'))
+        except (ValueError,TypeError):end=None
+    if duration is None and start is not None and end is not None and end>start:
+        duration=end-start
+    return {'index':item.get('index'),'start': start, 'duration': duration,
             'end': start + duration if start is not None and duration is not None else None}
+
+
+_PACKET_TIMING_CACHE2623={}
+
+
+def packet_timing_bounds2623(ffprobe,path):
+    """One compact packet scan per file; TS duration estimates are insufficient."""
+    stat=Path(path).stat();key=(str(ffprobe),str(Path(path).resolve()),stat.st_size,stat.st_mtime_ns)
+    if key in _PACKET_TIMING_CACHE2623:return _PACKET_TIMING_CACHE2623[key]
+    raw=capture([ffprobe,'-v','error','-show_packets','-show_entries',
+        'packet=stream_index,pts_time,duration_time','-of','compact=p=0',str(path)])
+    bounds={}
+    for line in raw.splitlines():
+        values=dict(x.split('=',1) for x in line.split('|') if '=' in x)
+        try:index=int(values['stream_index']);pts=float(values['pts_time']);length=float(values.get('duration_time') or 0)
+        except (KeyError,ValueError,TypeError):continue
+        if not math.isfinite(pts) or not math.isfinite(length) or length<0:continue
+        b=bounds.setdefault(index,dict(start=pts,end=pts+length))
+        b['start']=min(b['start'],pts);b['end']=max(b['end'],pts+length)
+    if len(_PACKET_TIMING_CACHE2623)>=16:_PACKET_TIMING_CACHE2623.clear()
+    _PACKET_TIMING_CACHE2623[key]=bounds
+    return bounds
 
 
 def packet_start_time(ffprobe,path,selector):
@@ -329,12 +358,14 @@ def stable_audio_input_options(plan,audio_filter):
     return args
 
 
-def verify_av_sync(ffprobe, source, result,source_audio=None,result_audio='0:a:0'):
+def verify_av_sync(ffprobe, source, result,source_audio=None,result_audio='0:a:0',tolerance=None):
     """Porównaj przesunięcie A/V w pliku źródłowym i zakodowanym.
 
     Test wykrywa zmianę początkowego przesunięcia lub końcowego rozjazdu;
     nie udowadnia synchronizacji wewnątrz uszkodzonego nagrania.
     """
+    strict=tolerance is not None
+    tolerance=AV_SYNC_TOLERANCE_SECONDS if tolerance is None else min(AV_SYNC_TOLERANCE_SECONDS,tolerance)
     source_v = stream_timing(ffprobe, source, VIDEO_STREAM)
     source_a = stream_timing(ffprobe, source,source_audio or AUDIO_STREAM)
     result_v = stream_timing(ffprobe, result, '0:v:0')
@@ -342,6 +373,15 @@ def verify_av_sync(ffprobe, source, result,source_audio=None,result_audio='0:a:0
     if not all((source_v, source_a, result_v, result_a)):
         print('OSTRZEŻENIE: brak pełnych danych AV dla kontroli synchronizacji.')
         return
+    if strict:
+        # Header-derived TS duration may omit complete final audio packets.
+        # Matroska often has no stream.duration at all. Compare actual packets.
+        source_bounds=packet_timing_bounds2623(ffprobe,source)
+        result_bounds=packet_timing_bounds2623(ffprobe,result)
+        for timing,bounds in ((source_v,source_bounds),(source_a,source_bounds),(result_v,result_bounds),(result_a,result_bounds)):
+            measured=bounds.get(timing.get('index'))
+            require(measured is not None,'Brak znaczników pakietów do ścisłej kontroli A/V.')
+            timing.update(measured)
     checked = 0
     for name, key in (('początku', 'start'), ('końca', 'end')):
         sv, sa = source_v[key], source_a[key]
@@ -354,7 +394,7 @@ def verify_av_sync(ffprobe, source, result,source_audio=None,result_audio='0:a:0
         delta = dst_offset - src_offset
         print(f'Kontrola synchronizacji AV ({name}): źródło {src_offset:+.3f} s '
               f'| wynik {dst_offset:+.3f} s | zmiana {delta:+.3f} s')
-        if key=='start' and abs(delta)>AV_SYNC_TOLERANCE_SECONDS:
+        if key=='start' and abs(delta)>tolerance:
             print(f'Diagnostyka AV: starty metadanych: źródło V={sv:.6f}, A={sa:.6f}; wynik V={rv:.6f}, A={ra:.6f}.')
             # A header estimate can disagree with the actual first presentation
             # timestamps. Confirm it before rejecting an otherwise complete file.
@@ -364,14 +404,14 @@ def verify_av_sync(ffprobe, source, result,source_audio=None,result_audio='0:a:0
             pra=packet_start_time(ffprobe,result,result_audio)
             packet_delta=(pra-prv)-(psa-psv)
             print(f'Diagnostyka AV: pierwsze PTS: źródło V={psv:.6f}, A={psa:.6f}; wynik V={prv:.6f}, A={pra:.6f}.')
-            print(f'Kontrola pakietów AV: zmiana {packet_delta:+.3f} s (limit {AV_SYNC_TOLERANCE_SECONDS:.2f} s).')
+            print(f'Kontrola pakietów AV: zmiana {packet_delta:+.3f} s (limit {tolerance:.2f} s).')
             delta=packet_delta
-            if abs(delta)<=AV_SYNC_TOLERANCE_SECONDS:
+            if abs(delta)<=tolerance:
                 print('Rozbieżność metadanych początku: pakiety zachowują przesunięcie AV źródła.')
         checked += 1
-        require(abs(delta) <= AV_SYNC_TOLERANCE_SECONDS,
+        require(abs(delta) <= tolerance,
                 f'ROZJAZD AUDIO/WIDEO przy {name}! Zmiana {delta:+.3f} s '
-                f'(limit {AV_SYNC_TOLERANCE_SECONDS:.2f} s). '
+                f'(limit {tolerance:.2f} s). '
                 'Nie zapisuję wyniku z potwierdzonym przesunięciem AV; szczegóły PTS są w dzienniku.')
     if not checked:
         print('OSTRZEŻENIE: nie można potwierdzić synchronizacji na podstawie metadanych.')
@@ -422,6 +462,11 @@ def select_video_fps(ffprobe, source, info):
         return forced
     average = parse_fps(info.get('avg_frame_rate'))
     nominal = parse_fps(info.get('r_frame_rate'))
+    if info.get('field_order') in ('tt','bb','tb','bt') and average is not None:
+        # A coded interlaced picture contains two fields. Packet/field rate is
+        # not decoded picture rate (e.g. 1080i50 has 25 coded pictures/s).
+        print(f'Przeplot {info["field_order"]}: {average} klatek/s (deklarowane r_frame_rate={nominal}).')
+        return average
     measured = packet_fps(ffprobe, source)
     if measured:
         for candidate in (average, nominal):
@@ -448,7 +493,7 @@ def video_metadata(ffprobe, source):
     """FPS i metadane kolorów wideo; ułamki zachowują 25 i 30000/1001."""
     selector = VIDEO_STREAM.removeprefix('0:').rstrip('?')
     raw = capture([ffprobe, '-v', 'error', '-select_streams', selector,
-                   '-show_entries', 'stream=codec_name,r_frame_rate,avg_frame_rate,start_time,color_transfer,color_primaries,color_space,width,height,pix_fmt,bits_per_raw_sample',
+                   '-show_entries', 'stream=codec_name,field_order,r_frame_rate,avg_frame_rate,start_time,color_transfer,color_primaries,color_space,width,height,pix_fmt,bits_per_raw_sample',
                    '-of', 'json', str(source)])
     streams = json.loads(raw).get('streams', [])
     require(len(streams) == 1, f'Nie udało się odczytać parametrów obrazu: {source}')
@@ -710,7 +755,9 @@ def engine_main(argv):
             source_duration=_CURRENT_DURATION
             if TEST_MODE:
                 _CURRENT_DURATION = max(0, min(_CURRENT_DURATION-seconds(TEST_START), seconds(TEST_DURATION)))
-                require(_CURRENT_DURATION > 0, 'Początek próbki wypada za końcem filmu.')
+                require(_CURRENT_DURATION > 0,
+                        f'Początek próbki {TEST_START} ({seconds(TEST_START):.3f} s) wypada za końcem filmu '
+                        f'({source_duration:.3f} s). Ustaw wcześniejszy początek próbki.')
             engine_event('source_info',duration=_CURRENT_DURATION,passes=2 if TARGET_SIZE_MB else 1,
                          codec=VIDEO_CODEC,preset=PRESET)
             is_ts = source.suffix.lower() in ('.ts', '.mts', '.m2ts')
@@ -836,6 +883,10 @@ def engine_main(argv):
                         run_ffmpeg(build_command(2,two_pass=False),log,work)
                     gpu_done=True
                     break
+                except GPUFinalizationError2622:
+                    # The GPU already encoded the complete movie. Switching
+                    # devices cannot repair a mux/storage/verification failure.
+                    raise
                 except (ValueError,OSError) as exc:
                     previous=_VIDEO_BACKEND2618
                     temp_output.unlink(missing_ok=True)
@@ -923,7 +974,8 @@ def engine_main(argv):
                     verify_ts_result(ffprobe,temp_output,plan['timeline'],len(plan['audio']))
                 elif audio_present and not TEST_MODE:
                     for position,track in enumerate(plan['audio']):
-                        verify_av_sync(ffprobe,source,temp_output,f"0:{track['index']}",f'0:a:{position}')
+                        tolerance=max(.05,2/float(parse_fps(rate or info.get('avg_frame_rate')) or 25)) if gpu_done else None
+                        verify_av_sync(ffprobe,source,temp_output,f"0:{track['index']}",f'0:a:{position}',tolerance=tolerance)
                 elif audio_present and TEST_MODE:
                     print('Tryb TEST_MODE: pełna kontrola startu/końca AV dotyczy tylko całego filmu.')
             if TARGET_SIZE_MB:
@@ -999,7 +1051,7 @@ import time
 import traceback
 import uuid
 
-APP_VERSION = '2.6.21 GPU 2PASS FIX1' if os.name=='nt' else '2.6.21 MX GPU 2PASS FIX1'
+APP_VERSION = '2.6.23 GPU AV FIX1' if os.name=='nt' else '2.6.23 MX GPU AV FIX1'
 # Zasoby EXE / AppImage mogą być rozpakowane w katalogu tymczasowym. Gotowe filmy
 # i ustawienia nie mogą być tam zapisywane.
 BUNDLE_DIR = Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
@@ -1041,6 +1093,10 @@ class ConversionCancelled(BaseException):
     """Osobny wyjątek: zatrzymanie nie może uruchomić awaryjnego kodowania ABR."""
 
 
+class GPUFinalizationError2622(ValueError):
+    """A mux/storage/verification failure is not a GPU driver failure."""
+
+
 def engine_event(kind, **data):
     global _PASS_NUMBER, _PASS_TOTAL
     if kind == 'item_start':
@@ -1048,14 +1104,33 @@ def engine_event(kind, **data):
     if kind == 'pass':
         _PASS_NUMBER, _PASS_TOTAL = data['number'], data['total']
     context=globals().get('_GPU_PROGRESS2620')
-    if kind=='progress' and context:
-        elapsed=min(context['length'],data.get('seconds',0))
-        data['seconds']=context['start']+elapsed
-        data['duration']=context['duration']
-        data['fraction']=min(.99,(1+data['seconds']/context['duration'])/2)
-        data['wall_seconds']=time.monotonic()-context['started']
-        data['instant_speed']=data.get('speed','0x')
-        data['speed']=f"{data['seconds']/max(.001,data['wall_seconds']):.3f}x"
+    if kind=='progress':
+        # FFmpeg reports FPS=0 for jobs shorter than its measurement interval.
+        # Derive a measured average from completed pictures and real wall time.
+        try:frames=max(0,int(data.get('frame',0)))
+        except (ValueError,TypeError):frames=0
+        wall=max(.001,float(data.get('wall_seconds',0)))
+        if frames:data['fps']=f'{frames/wall:.1f}'
+        elif str(data.get('fps','')) in ('0','0.00','N/A'):data['fps']='—'
+        if context:
+            phase=context.get('phase','encode')
+            elapsed=min(context['length'],max(0,data.get('seconds',0)))
+            if phase!='mux' and context.get('rate') and frames:
+                elapsed=min(context['length'],frames/context['rate'])
+            data['seconds']=context['start']+elapsed
+            data['duration']=context['duration']
+            data['wall_seconds']=wall=max(.001,time.monotonic()-context['started'])
+            data['instant_speed']=data.get('speed','—')
+            data['phase']=phase
+            if phase=='mux':
+                data['fps']='—'  # Packets are copied, not encoded pictures.
+                data['fraction']=min(.99,.95+.04*elapsed/max(.001,context['duration']))
+            else:
+                data['frame']=frames=context.get('first_frame',0)+min(frames,context.get('frames',frames))
+                data['fps']=f'{frames/wall:.1f}' if frames else '—'
+                data['fraction']=min(.95,(0 if phase=='analysis' else .5)+
+                    (.5 if phase=='analysis' else .45)*data['seconds']/context['duration'])
+            data['speed']=f"{data['seconds']/wall:.3f}x" if data['seconds'] else '—'
     event = {'type': kind, 'index': CURRENT_EVENT['index'], **data}
     if _emit_callback:
         _emit_callback(event)
@@ -1208,6 +1283,9 @@ def run_ffmpeg(command, log, cwd, frame_input=None):
     progress = {}
     pass_started = time.monotonic()
     watchdog_done = threading.Event()
+    mux_context=globals().get('_GPU_PROGRESS2620')
+    mux_context=mux_context if mux_context and mux_context.get('phase')=='mux' else None
+    last_activity=[pass_started];last_progress=[None];control_errors=[]
     proc = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             stdin=subprocess.PIPE if frame_input else None,
                             encoding='utf-8', errors='replace', bufsize=1, **process_options())
@@ -1222,10 +1300,24 @@ def run_ffmpeg(command, log, cwd, frame_input=None):
                 except (OSError,ValueError):pass
         feeder=threading.Thread(target=feed,daemon=True);feeder.start()
     def watch_cancel():
+        last_stat=None;next_notice=0
         while not watchdog_done.wait(0.15):
             if _CANCEL_PATH and Path(_CANCEL_PATH).exists():
                 stop_process(proc)
                 return
+            now=time.monotonic()
+            if mux_context and now>=next_notice:
+                next_notice=now+2
+                try:
+                    stat=Path(mux_context['output']).stat();current=(stat.st_size,stat.st_mtime_ns)
+                except OSError:current=(0,0)
+                if current!=last_stat:last_stat=current;last_activity[0]=now
+                quiet=now-last_activity[0]
+                engine_event('finalizing',wall_seconds=now-pass_started,bytes=current[0],quiet_seconds=quiet)
+                if quiet>=GPU_MUX_STALL_SECONDS2622:
+                    control_errors.append(ValueError('Łączenie zatrzymało się: przez '+str(GPU_MUX_STALL_SECONDS2622)+
+                        ' s nie przybyło pakietów ani danych pliku. Przerwano proces; nie publikuję niekompletnego wyniku. Zachowaj dziennik.'))
+                    stop_process(proc);return
     watcher = threading.Thread(target=watch_cancel, daemon=True)
     watcher.start()
     stats_stream = progress_file.open('w', encoding='utf-8') if progress_file else None
@@ -1238,6 +1330,8 @@ def run_ffmpeg(command, log, cwd, frame_input=None):
                     if stats_stream:
                         stats_stream.write(line)
                     if key == 'progress':
+                        marker=tuple(progress.get(k) for k in ('out_time_us','frame','total_size'))
+                        if marker!=last_progress[0]:last_progress[0]=marker;last_activity[0]=time.monotonic()
                         try:
                             elapsed = max(0, float(progress.get('out_time_us', progress.get('out_time_ms', 0)))/1_000_000)
                         except ValueError:
@@ -1252,9 +1346,12 @@ def run_ffmpeg(command, log, cwd, frame_input=None):
                         if stats_stream:
                             stats_stream.flush()
                 else:
+                    if mux_context and 'Starting second pass: moving the moov atom' in line:
+                        engine_event('stage',text='Zapis MP4: przenoszenie indeksu faststart',status='encoding',phase='mux')
                     stream.write(line)
                     print(line.rstrip(), flush=True)
             check_cancel()
+            if control_errors:raise control_errors[0]
             if feeder:
                 feeder.join(timeout=4)
                 require(not feeder.is_alive(),'Nie zakończono przekazywania klatek do enkodera.')
@@ -2663,9 +2760,11 @@ def worker_main(config_path,event_file=False):
     if output is None:
         sink=open(os.devnull,'w',encoding='utf-8')
         output=sink
+    send_lock=threading.Lock()
     def send(event):
-        output.write(json.dumps(event, ensure_ascii=True)+'\n')
-        output.flush()
+        with send_lock:
+            output.write(json.dumps(event, ensure_ascii=True)+'\n')
+            output.flush()
     _emit_callback = send
     sys.stdout, sys.stderr = EventWriter(), EventWriter('error')
     try:
@@ -5730,6 +5829,9 @@ class ConverterApp:
                 self.progress_rows.setdefault(entry['id'],{}).update(duration=event['duration'],total=event['passes'])
         elif kind=='stage':
             self.stage_var.set(event['text'])
+            if event.get('phase') in ('mux','verify'):
+                self.pass_var.set('Finalizacja' if event['phase']=='mux' else 'Kontrola')
+                self.speed_var.set('Tempo — • FPS — • oczekiwanie na postęp '+('zapisu' if event['phase']=='mux' else 'kontroli'))
             if entry:
                 entry['status']=event['status']
                 self._refresh_tree()
@@ -5741,6 +5843,10 @@ class ConverterApp:
                 self.progress_rows.setdefault(entry['id'],{}).update(number=event['number'],total=event['total'],
                         fraction=(event['number']-1)/event['total'],remaining=None,speed=0)
                 self._refresh_tree()
+        elif kind=='finalizing':
+            quiet=event.get('quiet_seconds',0)
+            self.speed_var.set(f"Zapis • {event.get('bytes',0)/1e6:.1f} MB • czas etapu {format_remaining(event['wall_seconds'])}"+
+                (f" • bez nowego postępu {quiet:.0f} s" if quiet>=10 else ''))
         elif kind=='progress':
             if self.current_settings.get('SHOW_PROGRESS',1):
                 runtime=estimate_progress(event)
@@ -12546,6 +12652,7 @@ def launch_finished_audio_repair(app):
 # to NVENC/QSV/VAAPI. All final pictures are encoded from the original source.
 _GPU_PROGRESS2620=None
 GPU_PART_SECONDS2620=10.0
+GPU_MUX_STALL_SECONDS2622=300
 
 
 def remove_options2620(args,names):
@@ -12641,6 +12748,11 @@ def gpu_mux_base2620(base,plan,work):
         at=result.index(option)+1;graph=work/'gpu-mux.filters.txt'
         graph.write_text(Path(result[at]).read_text(encoding='utf-8')+';'+mapping+'nullsink',encoding='utf-8')
         result[at]=str(graph)
+    else:
+        # Only selected audio/subtitles are needed from the original. Never
+        # initialize its video decoder while copying the completed pictures.
+        at=result.index('-i');result[at:at]=['-vn']
+        if not plan['subtitles']:result[at:at]=['-sn']
     return result
 
 
@@ -12743,6 +12855,39 @@ def gpu_stream_encoder2621(ffmpeg,info,fmt,fps,bitrate):
 def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,output,work,log,info,rate=None):
     global _GPU_PROGRESS2620
     check_cancel()
+    # Video-only passes and audio-only muxing otherwise choose different
+    # effective input start times, losing the original A/V offset (notably TS).
+    seek_barrier=any(x in base[:base.index('-i')] for x in ('-ss','-copyts','-itsoffset'))
+    base=list(base)
+    mux_origin=None
+    video_window=''
+    if '-copyts' not in base:
+        origin=float(plan['format'].get('start_time') or 0)
+        require(math.isfinite(origin),'Nieprawidłowy początek osi czasu źródła.')
+        # FFmpeg 5 re-bases enabled TS streams independently when an input
+        # offset/start_at_zero is used. Keep absolute PTS until the final mux,
+        # then shift every output stream together in the muxer.
+        mux_origin=origin+(seconds(TEST_START) if TEST_MODE else 0)
+        at=base.index('-i');base[at:at]=['-copyts']
+        if TEST_MODE:
+            # With absolute PTS an output -t would cut at an absolute timestamp,
+            # shortening e.g. a sample 3..14 s to 3..11 s. Bound the input.
+            base=remove_options2620(base,{'-t'})
+            input_limit=seconds(TEST_DURATION)
+            if abs(origin)>.00001:
+                # Input seeking in an unindexed TS can lose references or
+                # produce a discontinuous clock. Decode the bounded prefix,
+                # then select the same absolute range for video and audio.
+                require(not plan['audio_copy'],'Próbka z niezerowym początkiem TS i kopiowaniem audio wymaga CPU 2PASS albo kodowania audio.')
+                base=remove_options2620(base,{'-ss'})
+                input_limit+=seconds(TEST_START)+2
+                video_window=f'trim=start={mux_origin:.9f}:duration={seconds(TEST_DURATION):.9f}'
+                audio_filter=','.join(filter(None,[f'atrim=start={mux_origin:.9f}:duration={seconds(TEST_DURATION):.9f}',audio_filter]))
+            at=base.index('-i');base[at:at]=['-t',f'{input_limit:.9f}']
+        # Prepared SRT inputs use the selected range's relative time. Put them
+        # on the same absolute clock before the final common output shift.
+        inputs=[i for i,x in enumerate(base) if x=='-i']
+        for at in reversed(inputs[1:]):base[at:at]=['-itsoffset',f'{mux_origin:.9f}']
     require(VIDEO_FPS_MODE=='cfr','GPU 2PASS obsługuje CFR. Dokładne znaczniki VFR wymagają dwóch przebiegów CPU.')
     settings={k:globals()[k] for k in SETTINGS_KEYS}
     analysis=work/'gpu-analysis.mkv'
@@ -12752,14 +12897,18 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
     if VIDEO_FPS_MODE=='cfr':
         try:require(Fraction(fps)>0,'Brak poprawnego FPS do analizy GPU.')
         except (ValueError,ZeroDivisionError):raise ValueError('Brak poprawnego FPS do analizy GPU.')
-    common='fps='+str(fps)+':start_time=0' if VIDEO_FPS_MODE=='cfr' else ''
+    common='fps='+str(fps) if VIDEO_FPS_MODE=='cfr' else ''
+    common=','.join(filter(None,[video_window,common]))
     engine_event('pass',number=1,total=2,fallback=False)
     engine_event('stage',text='Przebieg 1/2: analiza całego filmu na GPU',status='analysis')
     print('Przebieg 1/2: analiza GPU CQP 24; wynik analizy nie będzie źródłem obrazu końcowego.')
     command=gpu_video_base2620(base,plan,work,'gpu-analysis',common)
     analysis_sync=['-fps_mode:v','passthrough'] if VIDEO_FPS_MODE=='cfr' else sync
     command+=gpu_analysis_options2620(bitrate,analysis_sync)+['-an','-sn','-dn','-avoid_negative_ts','disabled','-f','matroska',str(analysis)]
-    run_ffmpeg(command,log,work)
+    _GPU_PROGRESS2620=dict(phase='analysis',start=0,length=_CURRENT_DURATION,duration=_CURRENT_DURATION,
+        started=time.monotonic(),rate=float(Fraction(fps)))
+    try:run_ffmpeg(command,log,work)
+    finally:_GPU_PROGRESS2620=None
     packets=gpu_packet_stats2620(ffprobe,analysis)
     stream_info=gpu_stream_info2621(ffprobe,analysis)
     parts=gpu_parts2620(packets,bitrate)
@@ -12772,12 +12921,12 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
     print(f'Analiza zakończona: {len(packets)} klatek, {len(parts)} fragmentów; budżet obrazu {bitrate} kb/s.')
     analysis.unlink()  # No second-generation encoding; only its statistics survive.
     engine_event('pass',number=2,total=2,fallback=False)
-    started=time.monotonic();files=[];decoder=None
+    started=time.monotonic();files=[];decoder=None;finalizing=False
     fast_seek=(VIDEO_FPS_MODE=='cfr' and not TEST_MODE and not plan.get('timeline')
         and not plan.get('ts_repair',{}).get('enabled') and abs(offset)<.00001
         and str(info.get('start_time','')) in ('0','0.0','0.000000')
         and _VIDEO_BACKEND2618.get('filter_override') is not None
-        and not any(x in base[:base.index('-i')] for x in ('-ss','-copyts','-itsoffset')))
+        and not seek_barrier)
     try:
         if not fast_seek:
             fmt='p010le' if _VIDEO_BACKEND2618['depth']==10 else 'nv12'
@@ -12790,7 +12939,8 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
             check_cancel()
             part_started=time.monotonic()
             engine_event('stage',text=f'Przebieg 2/2: kodowanie GPU, fragment {number+1}/{len(parts)}',status='encoding')
-            _GPU_PROGRESS2620=dict(start=part['start'],length=part['duration'],duration=total,started=started)
+            _GPU_PROGRESS2620=dict(phase='encode',start=part['start'],length=part['duration'],duration=total,started=started,
+                first_frame=part['first_frame'],frames=part['end_frame']-part['first_frame'],rate=float(Fraction(fps)))
             segment_base=list(base)
             first,last=part['first_frame'],part['end_frame']
             if fast_seek:
@@ -12823,16 +12973,19 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
             files.append(segment)
         if decoder:
             decoder.finish(len(packets));decoder.close();decoder=None
+        finalizing=True
         # Concat paths are generated ASCII basenames in our private work dir.
         concat=work/'gpu-parts.ffconcat'
         concat.write_text('ffconcat version 1.0\n'+''.join(
             f"file {p.name}\nduration {part['duration']:.9f}\n" for p,part in zip(files,parts)),encoding='utf-8')
-        _GPU_PROGRESS2620=dict(start=total,length=0,duration=total,started=started)
-        engine_event('stage',text='Łączenie obrazu bez rekompresji; dźwięk i napisy',status='encoding')
+        tracks=f"; dźwięk: {len(plan['audio'])}" if plan['audio'] else ''
+        if plan['subtitles']:tracks+=f"; napisy: {len(plan['subtitles'])}"
+        engine_event('stage',text='Łączenie obrazu bez rekompresji'+tracks,status='encoding',phase='mux')
+        print(f"GPU 2PASS finalization start: audio={len(plan['audio'])}, subtitles={len(plan['subtitles'])}; video=copy",flush=True)
         command=gpu_mux_base2620(base,plan,work)
         input_count=command.count('-i')
         # Insert a new INPUT before output-scoped maps/filters/time limits.
-        last_input=max(i for i,x in enumerate(command) if x=='-i')+2
+        last_input=max((i+2 for i,x in enumerate(command) if x=='-i'),default=len(command))
         command[last_input:last_input]=['-itsoffset',f'{offset:.9f}','-f','concat','-safe','1','-i',str(concat)]
         command+=['-map',f'{input_count}:v:0','-c:v','copy']
         tag=VIDEO_TAG
@@ -12840,8 +12993,22 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
         if tag:command+=['-tag:v',tag]
         command+=media_output_options(plan,audio_filter,settings)
         if MOVFLAGS:command+=['-movflags',MOVFLAGS]
+        if mux_origin is not None:command+=['-output_ts_offset',f'{-mux_origin:.9f}']
         command+=['-avoid_negative_ts','disabled','-f',OUTPUT_FORMAT,str(output)]
+        # Information messages identify MP4's final moov relocation. It can
+        # continue after the last packet without producing more frame progress.
+        command=remove_options2620(command,{'-v','-loglevel'})
+        command[1:1]=['-loglevel','info']
+        mux_duration=total
+        if not TEST_MODE:
+            for track in plan['audio']+plan['subtitles']:
+                mux_duration=max(mux_duration,stream_seconds(track,plan['format']) or 0)
+        mux_started=time.monotonic()
+        _GPU_PROGRESS2620=dict(phase='mux',start=0,length=mux_duration,duration=mux_duration,started=mux_started,output=str(output))
         run_ffmpeg(command,log,work)
+        print(f'GPU 2PASS finalization done: wall={time.monotonic()-mux_started:.3f}s, bytes={output.stat().st_size}',flush=True)
+        _GPU_PROGRESS2620=None
+        engine_event('stage',text='Kontrola połączenia: liczba klatek i długość obrazu',status='verify',phase='verify')
         final=gpu_packet_stats2620(ffprobe,output)
         require(len(final)==len(packets),'Po połączeniu fragmentów zmieniła się liczba klatek. Nie zapisuję wyniku.')
         actual_duration=final[-1]['pts']+(final[-1]['duration'] or packets[-1]['duration'])-final[0]['pts']
@@ -12849,6 +13016,9 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
         atomic_json(work/'gpu-two-pass.json',stats)
         engine_event('gpu_two_pass_complete',frames=len(final),parts=len(parts),duration=actual_duration,
                      video_bytes=sum(p['size'] for p in final),analysis_used=True,original_source=True)
+    except (ValueError,OSError) as exc:
+        if finalizing:raise GPUFinalizationError2622('Finalizacja GPU 2PASS: '+str(exc)) from exc
+        raise
     finally:
         if decoder:decoder.close()
         _GPU_PROGRESS2620=None

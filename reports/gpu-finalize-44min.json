@@ -1,0 +1,21 @@
+{
+  "ok": true,
+  "duration_seconds": 2640,
+  "width": 96,
+  "height": 64,
+  "fps": 25,
+  "frames": 66000,
+  "parts": 264,
+  "audio": 1,
+  "subtitles": 0,
+  "physical_GPU_tested": false,
+  "software_encoder_substitution": true,
+  "FFmpeg": "bundled",
+  "old_version_completed": true,
+  "user_hang_reproduced": false,
+  "old_zero_FPS_events": 266,
+  "new_zero_FPS_events": 0,
+  "new_mux_wall_seconds": 26.318,
+  "all_stages_wall_seconds": 44.789,
+  "warning": "Synthetic low resolution software orchestration test, not GPU speed prediction."
+}

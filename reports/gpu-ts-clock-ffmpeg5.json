@@ -1,0 +1,74 @@
+{
+  "ok": true,
+  "tests": 4,
+  "FFmpeg": "5.1.9-0+deb12u1",
+  "physical_GPU_tested": false,
+  "software_encoder_substitution": true,
+  "field_order": "tt",
+  "audio_stream_index": 0,
+  "video_stream_index": 1,
+  "field_rate_selection_test": {
+    "r_frame_rate": "50/1",
+    "avg_frame_rate": "25/1",
+    "selected": 25
+  },
+  "independent_zeroing_rejected": true,
+  "baseline_start_offset_error_seconds": 0.389,
+  "runs": [
+    {
+      "video_delay": 0,
+      "audio_delay": 0.7,
+      "sample_start": null,
+      "source_markers_relative_video": [
+        2.6949780000004466,
+        11.194978000000447,
+        19.694978000000447
+      ],
+      "output_markers_relative_video": [
+        2.686,
+        11.186,
+        19.685999999999996
+      ],
+      "max_marker_error": 0.008978000000450237,
+      "frames": 530,
+      "all_video_pixels_identical": true,
+      "normalization_enabled": true
+    },
+    {
+      "video_delay": 0.4,
+      "audio_delay": 0,
+      "sample_start": null,
+      "source_markers_relative_video": [
+        1.5949780000000828,
+        10.094978000000083,
+        18.594978000000083
+      ],
+      "output_markers_relative_video": [
+        1.587,
+        10.087,
+        18.586999999999996
+      ],
+      "max_marker_error": 0.007978000000086638,
+      "frames": 530,
+      "all_video_pixels_identical": true,
+      "normalization_enabled": true
+    },
+    {
+      "video_delay": 0.4,
+      "audio_delay": 0,
+      "sample_start": 3,
+      "source_markers_relative_video": [
+        7.505,
+        16.005
+      ],
+      "output_markers_relative_video": [
+        7.492,
+        15.986999999999998
+      ],
+      "max_marker_error": 0.018000000000000682,
+      "frames": 425,
+      "all_video_pixels_identical": true,
+      "normalization_enabled": true
+    }
+  ]
+}

@@ -15,6 +15,6 @@ with tempfile.TemporaryDirectory(prefix='kw-windows-verify-') as tmp:
  for name in ('Konwerter_Wideo_2_6_18_GPU.py','bootstrap.py'):compile((target/name).read_text(),name,'exec')
  for name in ('runtime/python.exe','runtime/python312.dll','runtime/DLLs/_tkinter.pyd','runtime/DLLs/tcl86t.dll','runtime/DLLs/tk86t.dll','bin/ffmpeg.exe','bin/ffprobe.exe'):
   assert (target/name).read_bytes()[:2]==b'MZ',name
- assert '2.6.21' in (target/'INSTRUKCJA_GPU_PL.md').read_text()
+ assert '2.6.23' in (target/'INSTRUKCJA_GPU_PL.md').read_text()
  report.update(ok=True,payload_files_verified=len(actual),current_source_exact=True,source_compiles=True,bundled_python_Tk_FFmpeg=True,native_windows_executed=False,physical_GPU_tested=False)
  report_path.write_text(json.dumps(report,indent=2));print(json.dumps(report),flush=True)

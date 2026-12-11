@@ -1,10 +1,10 @@
-# Konwerter Wideo DW — 2.6.21 GPU 2PASS FIX1
+# Konwerter Wideo DW — 2.6.23 GPU AV FIX1
 
 Graficzny konwerter wideo dla Windows i Linuksa: FFmpeg, Intel Quick Sync, H.264/H.265, HEVC 8/10-bit, wybór ścieżek audio, SRT/ASS i teletekst, normalizacja dźwięku oraz montaż.
 
-**Poprawka Windows i MX Linux z 11 grudnia 2026.** Drugi przebieg GPU nie odczytuje ponownie wcześniejszych klatek, gdy bezpośredni seek jest niedostępny. Jeden ciągły dekoder zachowuje kontekst filtrów i przekazuje NV12/P010 do kolejnych enkoderów. Zachowano analizę całego filmu, podział bitrate, 10-bit, audio, napisy oraz fonty Tk/Xft. Prędkość w GUI jest średnią całego drugiego przebiegu, a dziennik podaje czasy poszczególnych fragmentów.
+**Wersja testowa Windows i MX Linux, priorytet: synchronizacja GPU 2PASS.** Zachowuje wspólny zegar obrazu i audio do końcowego zapisu, zamiast zerować je niezależnie. Usuwa odtworzoną zmianę początku A/V około 0,39 s w TS. Dla przeplotu odróżnia tempo pól od tempa klatek, a kontrola GPU porównuje rzeczywiste timestampy pakietów, także na końcu MKV. Testy sygnałów audio oraz wszystkich klatek przeszły z FFmpeg 5.1.9 i dołączonym FFmpeg. Nie przetestowano fizycznego GPU ani natywnego Windows; wynik użytkownika wymaga potwierdzenia. Jakość obrazu pozostaje otwartym zgłoszeniem.
 
-Szczegóły: [naprawa spowolnienia](docs/GPU_2PASS_FIX1_2621.md), [zasady GPU 2PASS](docs/GPU_2PASS_2620.md). Baza 2.6.20 pozostaje w historii w commicie `cea730e`; kod poprawki jest w gałęzi `fix/gpu-two-pass-stream-2.6.21`.
+Zachowano ciągły odczyt FIX1, analizę całego filmu i podział bitrate, 10-bit, fonty Tk/Xft oraz zmiany finalizacji FIX2. Szczegóły: [synchronizacja AV FIX1](docs/GPU_AV_FIX1_2623.md), [wcześniejsza finalizacja](docs/GPU_2PASS_FIX2_2622.md), [naprawa odczytu](docs/GPU_2PASS_FIX1_2621.md). Kod jest w gałęzi `fix/gpu-av-clock-2.6.23`. Brak potwierdzonego rozwiązania jakości ani zatrzymania na dyskach użytkownika; dalsze priorytety: najpierw A/V, potem jakość i postęp.
 
 ## Zasada kolejnych wydań
 
