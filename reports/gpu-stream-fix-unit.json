@@ -1,0 +1,15 @@
+{
+  "version": "2.6.21 WORK IN PROGRESS",
+  "ok": true,
+  "tests": 36,
+  "continuous_decode_test": {
+    "source_reads": 1,
+    "frames": 530,
+    "parts": 3,
+    "all_filtered_pixels_identical": true,
+    "time_dependent_filter_preserved": true
+  },
+  "early_EOF_rejected": true,
+  "physical_GPU_tested": false,
+  "new_binaries_built": false
+}

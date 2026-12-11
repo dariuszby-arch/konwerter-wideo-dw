@@ -58,6 +58,10 @@ class TwoPass(unittest.TestCase):
             path=Path(d)/'cancel';path.touch();m._CANCEL_PATH=str(path)
             with self.assertRaises(m.ConversionCancelled):m.run_gpu_two_pass2620(str(FF),str(FP),[],[],{},'',100,path,Path(d),path,{},None)
     def test_real_picture_and_audio_pipeline(self):
+        self.check_picture_and_audio_pipeline(False)
+    def test_continuous_decode_preserves_time_dependent_filter_and_every_picture(self):
+        self.check_picture_and_audio_pipeline(True)
+    def check_picture_and_audio_pipeline(self,continuous):
         with tempfile.TemporaryDirectory(prefix='GPU dwa przebiegi ą ') as d:
             w=Path(d);source=w/'oryginał.mkv';output=w/'wynik.mp4'
             subprocess.run([str(FF),'-v','error','-y','-f','lavfi','-i','testsrc2=s=160x96:r=25',
@@ -67,8 +71,10 @@ class TwoPass(unittest.TestCase):
             m._CURRENT_DURATION=21.2;m.VIDEO_CODEC='libx264';m.VIDEO_FILTER='';m.NORMALIZE=0
             m.OUTPUT_FORMAT='mp4';m.MOVFLAGS='+faststart';m.AUDIO_CHANNELS=1
             plan=m.resolve_media_plan(str(FP),source,{k:getattr(m,k) for k in m.SETTINGS_KEYS})
-            b=self.backend('nvenc');b.update(depth=8,input_options=[],filter_override='scale=160:96',hardware_frames=False)
+            b=self.backend('nvenc');b.update(depth=8,input_options=[],filter_override=None if continuous else 'scale=160:96',hardware_frames=False)
             base=[str(FF),'-v','error','-y','-i',str(source),'-map','0:v:0']
+            effect="eq=brightness='0.02*sin(t)':eval=frame"
+            if continuous:base+=['-vf',effect]
             events=[];m._emit_callback=events.append
             # Lossless software substitution proves the source-picture selection
             # and joins independently of lossy encoder quality or GPU hardware.
@@ -78,16 +84,37 @@ class TwoPass(unittest.TestCase):
                 m.run_gpu_two_pass2620(str(FF),str(FP),base,['-fps_mode:v','cfr'],plan,'',500,output,w,w/'log.txt',{'avg_frame_rate':'25/1','start_time':'0.000000'})
             self.assertTrue(any(x['type']=='gpu_two_pass_complete' and x['frames']==530 for x in events))
             self.assertEqual([(x['number'],x['total']) for x in events if x['type']=='pass'],[(1,2),(2,2)])
-            def decoded(path):
-                return subprocess.check_output([str(FF),'-v','error','-i',str(path),'-map','0:v:0','-f','rawvideo','-pix_fmt','yuv420p','-'])
-            self.assertEqual(hashlib.sha256(decoded(source)).hexdigest(),hashlib.sha256(decoded(output)).hexdigest())
+            def decoded(path,filters=''):
+                command=[str(FF),'-v','error','-i',str(path),'-map','0:v:0']
+                if filters:command+=['-vf',filters]
+                return subprocess.check_output(command+['-f','rawvideo','-pix_fmt','yuv420p','-'])
+            self.assertEqual(hashlib.sha256(decoded(source,effect if continuous else '')).hexdigest(),hashlib.sha256(decoded(output)).hexdigest())
             self.assertEqual(original_hash,hashlib.sha256(source.read_bytes()).hexdigest())
             m.verify_media_output(str(FP),output,plan)
             stats=json.loads((w/'gpu-two-pass.json').read_text());self.assertEqual(len(stats['parts']),3)
             final_commands=[x['argv'] for x in events if x['type']=='command']
             self.assertEqual(final_commands[-1][final_commands[-1].index('-c:v')+1],'copy')
             self.assertFalse((w/'gpu-analysis.mkv').exists())
-            self.assertTrue(all(str(source) in c for c in final_commands))
+            if continuous:
+                decoded_events=[e for e in events if e['type']=='gpu_stream_decode_complete']
+                self.assertEqual(len(decoded_events),1);self.assertEqual(decoded_events[0]['frames'],530)
+                decoders=[e for e in events if e['type']=='command' and e.get('role')=='second_pass_decoder']
+                self.assertEqual(len(decoders),1)
+                chunk_commands=[c for c in final_commands if 'pipe:0' in c]
+                self.assertEqual(len(chunk_commands),3)
+                self.assertTrue(all(str(source) not in c for c in chunk_commands))
+            else:self.assertTrue(all(str(source) in c for c in final_commands))
+    def test_decoder_early_end_does_not_create_missing_frames(self):
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            w=Path(d)
+            cmd=[str(FF),'-v','error','-f','lavfi','-i','testsrc2=s=64x64:r=25','-frames:v','1',
+                 '-pix_fmt','nv12','-f','rawvideo','-']
+            decoder=m.GPUFrameStream2621(cmd,w,w/'log',64*64*3//2)
+            try:
+                with self.assertRaisesRegex(ValueError,'ostatnią klatką'):decoder.feed(2,io.BytesIO())
+            finally:decoder.close()
+            self.assertIsNotNone(decoder.proc.poll())
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

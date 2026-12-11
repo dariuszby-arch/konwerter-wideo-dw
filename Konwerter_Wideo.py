@@ -999,7 +999,7 @@ import time
 import traceback
 import uuid
 
-APP_VERSION = '2.6.20 GPU 2PASS' if os.name=='nt' else '2.6.20 MX GPU 2PASS'
+APP_VERSION = '2.6.21 GPU 2PASS FIX1' if os.name=='nt' else '2.6.21 MX GPU 2PASS FIX1'
 # Zasoby EXE / AppImage mogą być rozpakowane w katalogu tymczasowym. Gotowe filmy
 # i ustawienia nie mogą być tam zapisywane.
 BUNDLE_DIR = Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
@@ -1184,8 +1184,8 @@ def capture(command):
         stop_process(proc)
 
 
-def run_ffmpeg(command, log, cwd):
-    """Odczyt postępu z FFmpeg; plik statystyk nadal służy kontroli klatek."""
+def run_ffmpeg(command, log, cwd, frame_input=None):
+    """Progress plus optional bounded binary input; never buffer a whole part."""
     check_cancel()
     command = list(command)
     progress_file = None
@@ -1203,7 +1203,18 @@ def run_ffmpeg(command, log, cwd):
     pass_started = time.monotonic()
     watchdog_done = threading.Event()
     proc = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            stdin=subprocess.PIPE if frame_input else None,
                             encoding='utf-8', errors='replace', bufsize=1, **process_options())
+    input_errors=[];feeder=None
+    if frame_input:
+        def feed():
+            try:frame_input(proc.stdin.buffer)
+            except BaseException as exc:
+                input_errors.append(exc);stop_process(proc)
+            finally:
+                try:proc.stdin.close()
+                except (OSError,ValueError):pass
+        feeder=threading.Thread(target=feed,daemon=True);feeder.start()
     def watch_cancel():
         while not watchdog_done.wait(0.15):
             if _CANCEL_PATH and Path(_CANCEL_PATH).exists():
@@ -1238,11 +1249,16 @@ def run_ffmpeg(command, log, cwd):
                     stream.write(line)
                     print(line.rstrip(), flush=True)
             check_cancel()
+            if feeder:
+                feeder.join(timeout=4)
+                require(not feeder.is_alive(),'Nie zakończono przekazywania klatek do enkodera.')
+                if input_errors:raise input_errors[0]
             require(proc.wait() == 0, f'FFmpeg zakończył się kodem {proc.returncode}. Szczegóły w dzienniku.')
     finally:
         watchdog_done.set()
         stop_process(proc)
         watcher.join(timeout=4)
+        if feeder:feeder.join(timeout=.5)
         proc.stdout.close()
         if stats_stream:
             stats_stream.close()
@@ -12590,8 +12606,8 @@ def gpu_parts2620(packets,bitrate,step=GPU_PART_SECONDS2620):
     return gpu_allocate2620(parts,bitrate)
 
 
-def gpu_video_base2620(base,plan,work,name,extra=''):
-    result=accelerated_base2619(base,_VIDEO_BACKEND2618,plan)
+def gpu_video_base2620(base,plan,work,name,extra='',backend=None):
+    result=accelerated_base2619(base,_VIDEO_BACKEND2618 if backend is None else backend,plan)
     mapping=result[result.index('-map')+1]
     graph_option=next((x for x in ('-filter_complex_script','-/filter_complex') if x in result),None)
     if graph_option:
@@ -12622,6 +12638,92 @@ def gpu_mux_base2620(base,plan,work):
     return result
 
 
+class GPUFrameStream2621:
+    """One continuous decode/filter job for all parts of the second pass.
+
+    Pipes supply backpressure. Only a 1 MiB transfer buffer is kept in Python;
+    cancelled or failed encoders also stop the decoder in the caller's finally.
+    """
+    def __init__(self,command,work,log,frame_bytes):
+        self.frame_bytes=frame_bytes;self.bytes_read=0;self.errors=[];self.done=threading.Event()
+        engine_event('command',argv=command,cwd=str(work),role='second_pass_decoder')
+        self.proc=subprocess.Popen(command,cwd=work,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,**process_options())
+        def errors():
+            with open(log,'a',encoding='utf-8') as stream:
+                for raw in self.proc.stderr:
+                    line=raw.decode('utf-8',errors='replace');stream.write(line)
+                    self.errors.append(line);self.errors[:]=self.errors[-30:]
+        def cancel():
+            while not self.done.wait(.15):
+                if _CANCEL_PATH and Path(_CANCEL_PATH).exists():stop_process(self.proc);return
+        self.reader=threading.Thread(target=errors,daemon=True);self.reader.start()
+        self.watcher=threading.Thread(target=cancel,daemon=True);self.watcher.start()
+    def feed(self,count,target):
+        remaining=count*self.frame_bytes
+        while remaining:
+            check_cancel()
+            data=self.proc.stdout.read(min(1024*1024,remaining))
+            check_cancel()
+            require(data,'Odczyt drugiego przebiegu zakończył się przed ostatnią klatką. '+''.join(self.errors[-5:]))
+            target.write(data);remaining-=len(data);self.bytes_read+=len(data)
+        target.flush()
+    def finish(self,frames):
+        check_cancel()
+        require(not self.proc.stdout.read(1),'Odczyt drugiego przebiegu zawiera więcej klatek niż analiza.')
+        check_cancel()
+        require(self.proc.wait(timeout=30)==0,'Błąd ciągłego odczytu drugiego przebiegu. '+''.join(self.errors[-5:]))
+        require(self.bytes_read==frames*self.frame_bytes,'Niepełna liczba bajtów klatek drugiego przebiegu.')
+        engine_event('gpu_stream_decode_complete',frames=frames,bytes=self.bytes_read,source_reads=1)
+    def close(self):
+        self.done.set();stop_process(self.proc)
+        self.watcher.join(timeout=4);self.reader.join(timeout=4)
+        self.proc.stdout.close();self.proc.stderr.close()
+
+
+def gpu_stream_info2621(ffprobe,path):
+    data=json.loads(capture([ffprobe,'-v','error','-select_streams','v:0','-show_entries',
+        'stream=width,height,sample_aspect_ratio,color_range,color_space,color_transfer,color_primaries',
+        '-of','json',str(path)]))['streams']
+    require(len(data)==1,'Brak parametrów obrazu analizy GPU.')
+    info=data[0];w,h=info['width'],info['height']
+    require(w>0 and h>0 and w%2==h%2==0,'GPU 2PASS wymaga parzystej szerokości i wysokości obrazu 4:2:0.')
+    return info
+
+
+def gpu_stream_command2621(ffmpeg,base,plan,work,common,fmt):
+    b=_VIDEO_BACKEND2618
+    # A VAAPI upload appended for encoding is unnecessary for a CPU raw stream.
+    # In that case retain the original CPU filters; no user's filter is dropped.
+    extra=('hwdownload,' if b.get('hardware_frames') else '')+'format='+fmt
+    backend=dict(b,gpu=False) if b.get('kind')=='vaapi' and not b.get('hardware_frames') else b
+    result=gpu_video_base2620(base,plan,work,'gpu-stream',','.join(filter(None,[common,extra])),backend=backend)
+    return result+['-an','-sn','-dn','-c:v','rawvideo','-threads:v','1',
+                   '-pix_fmt',fmt,'-fps_mode:v','passthrough','-f','rawvideo','pipe:1']
+
+
+def gpu_stream_encoder2621(ffmpeg,info,fmt,fps,bitrate):
+    global _VIDEO_BACKEND2618
+    b=_VIDEO_BACKEND2618
+    result=[ffmpeg,'-hide_banner','-nostdin','-v',FFMPEG_LOGLEVEL,'-y']
+    if b.get('kind')=='vaapi':result+=['-vaapi_device',b['device']]
+    result+=['-f','rawvideo','-pixel_format',fmt,'-video_size',f"{info['width']}x{info['height']}",
+             '-framerate',str(fps),'-i','pipe:0','-map','0:v:0']
+    filters=[];sar=info.get('sample_aspect_ratio','1:1')
+    if re.fullmatch(r'[1-9]\d*:[1-9]\d*',sar):filters.append('setsar='+sar.replace(':','/'))
+    if b.get('kind')=='vaapi':filters+=['format='+fmt,'hwupload']
+    if filters:result+=['-vf',','.join(filters)]
+    try:
+        _VIDEO_BACKEND2618=dict(b,hardware_frames=False)
+        result+=remove_options2620(video_options(2,bitrate,['-fps_mode:v','passthrough'],False),{'-tag:v'})
+    finally:_VIDEO_BACKEND2618=b
+    for key,option in (('color_space','-colorspace'),('color_primaries','-color_primaries'),
+                       ('color_transfer','-color_trc'),('color_range','-color_range')):
+        value=info.get(key)
+        if value and value not in ('unknown','unspecified','reserved'):result+=[option,value]
+    return result
+
+
 def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,output,work,log,info,rate=None):
     global _GPU_PROGRESS2620
     check_cancel()
@@ -12643,6 +12745,7 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
     command+=gpu_analysis_options2620(bitrate,analysis_sync)+['-an','-sn','-dn','-avoid_negative_ts','disabled','-f','matroska',str(analysis)]
     run_ffmpeg(command,log,work)
     packets=gpu_packet_stats2620(ffprobe,analysis)
+    stream_info=gpu_stream_info2621(ffprobe,analysis)
     parts=gpu_parts2620(packets,bitrate)
     total=sum(p['duration'] for p in parts);offset=packets[0]['pts']
     require(abs(total-_CURRENT_DURATION)<=max(.5,_CURRENT_DURATION*.002),'Analiza GPU nie obejmuje pełnej długości filmu.')
@@ -12653,13 +12756,20 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
     print(f'Analiza zakończona: {len(packets)} klatek, {len(parts)} fragmentów; budżet obrazu {bitrate} kb/s.')
     analysis.unlink()  # No second-generation encoding; only its statistics survive.
     engine_event('pass',number=2,total=2,fallback=False)
-    started=time.monotonic();files=[]
+    started=time.monotonic();files=[];decoder=None
     fast_seek=(VIDEO_FPS_MODE=='cfr' and not TEST_MODE and not plan.get('timeline')
         and not plan.get('ts_repair',{}).get('enabled') and abs(offset)<.00001
         and str(info.get('start_time','')) in ('0','0.0','0.000000')
         and _VIDEO_BACKEND2618.get('filter_override') is not None
         and not any(x in base[:base.index('-i')] for x in ('-ss','-copyts','-itsoffset')))
     try:
+        if not fast_seek:
+            fmt='p010le' if _VIDEO_BACKEND2618['depth']==10 else 'nv12'
+            frame_bytes=stream_info['width']*stream_info['height']*(3 if fmt=='p010le' else 3/2)
+            decoder=GPUFrameStream2621(gpu_stream_command2621(ffmpeg,base,plan,work,common,fmt),work,log,int(frame_bytes))
+            engine_event('gpu_second_pass_io',mode='continuous',source_reads=1,buffer_bytes=1024*1024)
+            print('Drugi przebieg: jeden ciągły odczyt i filtrowanie źródła; kodowanie fragmentów GPU przez ograniczony potok RAM.')
+        else:engine_event('gpu_second_pass_io',mode='direct_seek',source_reads=len(parts),bounded_prefix_decode=True)
         for number,part in enumerate(parts):
             check_cancel()
             engine_event('stage',text=f'Przebieg 2/2: kodowanie GPU, fragment {number+1}/{len(parts)}',status='encoding')
@@ -12675,16 +12785,22 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
             trim=f'trim=start_frame={first}:end_frame={last},setpts=PTS-STARTPTS'
             extra=','.join(filter(None,[common,trim]))
             segment=work/f'gpu-part-{number:06d}.mkv'
-            command=gpu_video_base2620(segment_base,plan,work,f'gpu-part-{number:06d}',extra)
-            # Segment timestamps already describe exactly the selected pictures.
-            command+=remove_options2620(video_options(2,part['bitrate'],['-fps_mode:v','passthrough'],False),{'-tag:v'})
+            if decoder:command=gpu_stream_encoder2621(ffmpeg,stream_info,fmt,fps,part['bitrate'])
+            else:
+                command=gpu_video_base2620(segment_base,plan,work,f'gpu-part-{number:06d}',extra)
+                command+=remove_options2620(video_options(2,part['bitrate'],['-fps_mode:v','passthrough'],False),{'-tag:v'})
             command+=['-an','-sn','-dn','-avoid_negative_ts','disabled','-f','matroska',str(segment)]
-            run_ffmpeg(command,log,work)
+            if decoder:
+                count=part['end_frame']-part['first_frame']
+                run_ffmpeg(command,log,work,frame_input=lambda target:decoder.feed(count,target))
+            else:run_ffmpeg(command,log,work)
             actual=gpu_packet_stats2620(ffprobe,segment)
             require(len(actual)==part['end_frame']-part['first_frame'],
                     'Drugi przebieg GPU ma inną liczbę klatek niż analiza. Nie zapisuję niekompletnego filmu.')
             part['encoded_bytes']=sum(p['size'] for p in actual)
             files.append(segment)
+        if decoder:
+            decoder.finish(len(packets));decoder.close();decoder=None
         # Concat paths are generated ASCII basenames in our private work dir.
         concat=work/'gpu-parts.ffconcat'
         concat.write_text('ffconcat version 1.0\n'+''.join(
@@ -12712,6 +12828,7 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
         engine_event('gpu_two_pass_complete',frames=len(final),parts=len(parts),duration=actual_duration,
                      video_bytes=sum(p['size'] for p in final),analysis_used=True,original_source=True)
     finally:
+        if decoder:decoder.close()
         _GPU_PROGRESS2620=None
 
 
