@@ -1054,6 +1054,8 @@ def engine_event(kind, **data):
         data['duration']=context['duration']
         data['fraction']=min(.99,(1+data['seconds']/context['duration'])/2)
         data['wall_seconds']=time.monotonic()-context['started']
+        data['instant_speed']=data.get('speed','0x')
+        data['speed']=f"{data['seconds']/max(.001,data['wall_seconds']):.3f}x"
     event = {'type': kind, 'index': CURRENT_EVENT['index'], **data}
     if _emit_callback:
         _emit_callback(event)
@@ -1096,13 +1098,17 @@ def read_worker_journal(path,proc):
 
 
 def stop_process(proc):
-    if proc.poll() is None:
+    if proc.poll() is not None:return
+    try:
         proc.terminate()
         try:
             proc.wait(timeout=3)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
+    except OSError:
+        # Cancellation and the input feeder may observe the same exit at once.
+        if proc.poll() is None:raise
 
 
 # Zastępują funkcje konsolowe: ścieżki ręczne, bin, katalog filmu i PATH.
@@ -12698,7 +12704,7 @@ def gpu_stream_command2621(ffmpeg,base,plan,work,common,fmt):
     extra=('hwdownload,' if b.get('hardware_frames') else '')+'format='+fmt
     backend=dict(b,gpu=False) if b.get('kind')=='vaapi' and not b.get('hardware_frames') else b
     result=gpu_video_base2620(base,plan,work,'gpu-stream',','.join(filter(None,[common,extra])),backend=backend)
-    return result+['-an','-sn','-dn','-c:v','rawvideo','-threads:v','1',
+    return result+['-an','-sn','-dn','-filter_threads',str(THREADS or 2),'-c:v','rawvideo','-threads:v','1',
                    '-pix_fmt',fmt,'-fps_mode:v','passthrough','-f','rawvideo','pipe:1']
 
 
@@ -12711,6 +12717,16 @@ def gpu_stream_encoder2621(ffmpeg,info,fmt,fps,bitrate):
              '-framerate',str(fps),'-i','pipe:0','-map','0:v:0']
     filters=[];sar=info.get('sample_aspect_ratio','1:1')
     if re.fullmatch(r'[1-9]\d*:[1-9]\d*',sar):filters.append('setsar='+sar.replace(':','/'))
+    colour=[]
+    for key,name in (('color_space','colorspace'),('color_primaries','color_primaries'),
+                     ('color_transfer','color_trc')):
+        value=info.get(key)
+        if value and value not in ('unknown','unspecified','reserved'):colour.append(name+'='+value)
+    if info.get('color_range') in ('tv','pc'):
+        colour.append('range='+('limited' if info['color_range']=='tv' else 'full'))
+    # Rawvideo has no frame metadata. Restore it on the frames themselves;
+    # output codec flags alone do not propagate every colour field in FFmpeg.
+    if colour:filters.append('setparams='+':'.join(colour))
     if b.get('kind')=='vaapi':filters+=['format='+fmt,'hwupload']
     if filters:result+=['-vf',','.join(filters)]
     try:
@@ -12772,6 +12788,7 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
         else:engine_event('gpu_second_pass_io',mode='direct_seek',source_reads=len(parts),bounded_prefix_decode=True)
         for number,part in enumerate(parts):
             check_cancel()
+            part_started=time.monotonic()
             engine_event('stage',text=f'Przebieg 2/2: kodowanie GPU, fragment {number+1}/{len(parts)}',status='encoding')
             _GPU_PROGRESS2620=dict(start=part['start'],length=part['duration'],duration=total,started=started)
             segment_base=list(base)
@@ -12798,6 +12815,11 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
             require(len(actual)==part['end_frame']-part['first_frame'],
                     'Drugi przebieg GPU ma inną liczbę klatek niż analiza. Nie zapisuję niekompletnego filmu.')
             part['encoded_bytes']=sum(p['size'] for p in actual)
+            part['wall_seconds']=time.monotonic()-part_started
+            print(f"GPU 2PASS fragment {number+1}/{len(parts)}: {part['end_frame']-part['first_frame']} klatek, "
+                  f"materiał={part['duration']:.3f}s, praca={part['wall_seconds']:.3f}s, "
+                  f"szybkość={part['duration']/max(.001,part['wall_seconds']):.3f}x; "
+                  f"odczyt={'ciągły' if decoder else 'bezpośredni seek'}")
             files.append(segment)
         if decoder:
             decoder.finish(len(packets));decoder.close();decoder=None

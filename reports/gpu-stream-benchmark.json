@@ -1,0 +1,21 @@
+{
+  "physical_GPU_tested": false,
+  "software_encoder_substitution": true,
+  "duration_seconds": 90,
+  "frames": 2250,
+  "runs": [
+    {
+      "version": "2.6.20",
+      "second_pass_seconds": 4.658,
+      "source_video_decode_jobs": 9,
+      "decoded_pixel_hash": "SHA256=beaa5fe886c18bb66c15660eeb6695ec8ecabaee8c9647d03cefddc240bf2b99"
+    },
+    {
+      "version": "2.6.21",
+      "second_pass_seconds": 2.44,
+      "source_video_decode_jobs": 1,
+      "decoded_pixel_hash": "SHA256=beaa5fe886c18bb66c15660eeb6695ec8ecabaee8c9647d03cefddc240bf2b99"
+    }
+  ],
+  "all_pixels_identical": true
+}

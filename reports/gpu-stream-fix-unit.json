@@ -1,7 +1,7 @@
 {
-  "version": "2.6.21 WORK IN PROGRESS",
+  "version": "2.6.21 GPU 2PASS FIX1",
   "ok": true,
-  "tests": 36,
+  "tests": 40,
   "continuous_decode_test": {
     "source_reads": 1,
     "frames": 530,
@@ -9,7 +9,12 @@
     "all_filtered_pixels_identical": true,
     "time_dependent_filter_preserved": true
   },
+  "p010_precision_bits": 10,
+  "p010_low_bits_verified": true,
+  "SAR_and_colour_preserved": true,
+  "cancel_during_transfer_repeats": 3,
   "early_EOF_rejected": true,
-  "physical_GPU_tested": false,
-  "new_binaries_built": false
+  "decoder_nonzero_exit_rejected": true,
+  "encoder_failure_stops_pipeline": true,
+  "physical_GPU_tested": false
 }

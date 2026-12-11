@@ -1,10 +1,10 @@
-# Konwerter Wideo DW — 2.6.20 GPU 2PASS
+# Konwerter Wideo DW — 2.6.21 GPU 2PASS FIX1
 
 Graficzny konwerter wideo dla Windows i Linuksa: FFmpeg, Intel Quick Sync, H.264/H.265, HEVC 8/10-bit, wybór ścieżek audio, SRT/ASS i teletekst, normalizacja dźwięku oraz montaż.
 
-**Wydanie testowe Windows i MX Linux z 11 grudnia 2026.** Dodano analizę całego filmu i drugi etap kodowania GPU CFR do docelowego rozmiaru. Zachowano bazę 2.6.19: QSV/NVENC/VAAPI, dekodowanie i skalowanie sprzętowe, diagnostykę, tryb 2 GB VRAM, Tk/Xft i DejaVu Sans, poprawki audio i MKV. Szczegóły: [GPU 2PASS](docs/GPU_2PASS_2620.md).
+**Poprawka Windows i MX Linux z 11 grudnia 2026.** Drugi przebieg GPU nie odczytuje ponownie wcześniejszych klatek, gdy bezpośredni seek jest niedostępny. Jeden ciągły dekoder zachowuje kontekst filtrów i przekazuje NV12/P010 do kolejnych enkoderów. Zachowano analizę całego filmu, podział bitrate, 10-bit, audio, napisy oraz fonty Tk/Xft. Prędkość w GUI jest średnią całego drugiego przebiegu, a dziennik podaje czasy poszczególnych fragmentów.
 
-Potwierdzona baza FIX2 i 2.6.19 pozostają w historii. Nowa wersja jest rozwijana w osobnej gałęzi `feature/gpu-two-stage-size-2.6.20`.
+Szczegóły: [naprawa spowolnienia](docs/GPU_2PASS_FIX1_2621.md), [zasady GPU 2PASS](docs/GPU_2PASS_2620.md). Baza 2.6.20 pozostaje w historii w commicie `cea730e`; kod poprawki jest w gałęzi `fix/gpu-two-pass-stream-2.6.21`.
 
 ## Zasada kolejnych wydań
 
@@ -30,7 +30,7 @@ Gotowe wersje EXE i AppImage zawierają Python, FFmpeg, FFprobe i biblioteki. Ni
 - **Dźwięk → Napraw audio w gotowym MKV…**: ponowne przetworzenie audio z oryginału, kopiowanie już zakodowanego obrazu i napisów, osobny wynik.
 - Samodzielny EXE Windows x64 i AppImage Linux x86_64 oraz zachowana obsługa SRT/teletekstu.
 
-## Rozmiar, jakość i szybkość — 2.6.20 GPU 2PASS
+## Rozmiar, jakość i szybkość — GPU 2PASS od 2.6.20
 
 Nowa wersja testowa Windows/MX wprowadza analizę **całego filmu**, przed kodowaniem GPU do docelowego rozmiaru. `NVENC multipass` jest mechanizmem pojedynczej klatki i nie realizuje analizy całego filmu. QSV/NVENC/VAAPI nie dostają statystyk x264/x265.
 
@@ -45,7 +45,7 @@ Nowa ścieżka GPU 2PASS obsługuje **CFR**. Dokładny montaż oraz VFR zachowuj
 
 Dźwięk i napisy są przetwarzane na wspólnej osi czasu, bez osobnego kodowania audio każdego fragmentu. Budżet uwzględnia wszystkie wybrane ścieżki oraz rezerwę kontenera. Rozmiar nadal jest przybliżony; kontrola długości, klatek, ścieżek i synchronizacji poprzedza zapis. GUI pokazuje przebiegi 1/2 i 2/2. Każdy enkoder pracuje kolejno, bez równoległych sesji fragmentów. Zachowano tryb 2 GB VRAM.
 
-**Nowy tryb jest testowy.** Weryfikacja bez sprzętu potwierdza planowanie i kompletność obrazu, nie jakość konkretnego GPU. Nie jest to natywne globalne 2-pass kodeka sprzętowego ani gwarancja jakości x265. Potrzebne jest miejsce na analizę CQP i zakodowane fragmenty. Filtry CFR zależne od czasu zachowują pełny kontekst dekodowania, co może wydłużyć pracę. Ręczny GPU zgłasza błąd; Auto może ponowić zadanie innym GPU lub CPU z podaniem przyczyny. Szczegóły: [GPU 2PASS](docs/GPU_2PASS_2620.md).
+**Nowy tryb jest testowy.** Weryfikacja bez sprzętu potwierdza planowanie i kompletność obrazu, nie jakość konkretnego GPU. Nie jest to natywne globalne 2-pass kodeka sprzętowego ani gwarancja jakości x265. Potrzebne jest miejsce na analizę CQP i zakodowane fragmenty. Filtry CFR zależne od czasu zachowują pełny kontekst w jednym ciągłym dekodowaniu, bez powtarzania wcześniejszych klatek. Ręczny GPU zgłasza błąd; Auto może ponowić zadanie innym GPU lub CPU z podaniem przyczyny. Szczegóły: [GPU 2PASS](docs/GPU_2PASS_2620.md).
 
 ## Testy i ograniczenia
 
