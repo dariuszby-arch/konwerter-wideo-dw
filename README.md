@@ -1,9 +1,7 @@
-# Konwerter Wideo DW — 2.6.24 GPU DELOGO AV
+# Konwerter Wideo DW — 2.6.25 GPU CROP AV
 
-DeLogo zachowuje skalowanie Lanczos na CUDA w obsługiwanej hybrydzie CPU/GPU. Program porównuje działające warianty na krótkiej próbce filmu. Osobny limit wątków filtrów: domyślnie 2.
+Poprawka spowolnienia po dodaniu samego Crop: rozpoznana hybryda zachowuje przycinanie CPU i skalowanie Lanczos CUDA przy NVENC. Obsługuje Crop przed i po skalowaniu, opcje nazwane oraz 8/10 bitów bez zmiany współrzędnych. Zachowano działającą ścieżkę DeLogo, oba etapy GPU, wybór FFmpeg 5/8 oraz kontrolę A/V.
 
-Jeden EXE Windows x64 i jeden AppImage MX zawierają FFmpeg 5 i 8, z wyborem Auto / 5 / 8 / Własne ścieżki. Zachowano oba etapy przy zadanym rozmiarze oraz poprawki wspólnego zegara A/V. Kompletne wyniki wymagające oceny timestampów mają osobny status „Do sprawdzenia A/V”.
+[Opis poprawki Crop i próba użytkownika](docs/CROP_CUDA_2625.md). Wydanie testowe: poprawę wydajności trzeba zmierzyć na fizycznym GPU. Natywnego Windows nie testowano.
 
-[Opis zmian, wersje silników, ograniczenia i próba użytkownika](docs/DELOGO_AV_2624.md). DeLogo FFmpeg obsługuje 8-bit; próba wyjścia 10-bit z tym filtrem jest jawnie zatrzymywana. Pozostałe ścieżki Main10 pozostają dostępne. Wydanie testowe: nie wykonano fizycznego testu GPU ani natywnego uruchomienia Windows.
-
-Baza synchronizacji: [2.6.23](docs/GPU_AV_FIX1_2623.md). Wcześniejsze poprawki: [ciągły odczyt](docs/GPU_2PASS_FIX1_2621.md), [finalizacja](docs/GPU_2PASS_FIX2_2622.md), [czcionki MX i GPU](docs/MX_GPU_FONT1.md).
+Baza: [DeLogo i status A/V 2.6.24](docs/DELOGO_AV_2624.md), [wspólny zegar 2.6.23](docs/GPU_AV_FIX1_2623.md). Standardowy DeLogo FFmpeg nadal obsługuje tylko 8-bit; Crop może zachować P010/10-bit.

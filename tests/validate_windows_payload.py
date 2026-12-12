@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix='kw-windows-verify-') as tmp:
  for name in ('Konwerter_Wideo_2_6_18_GPU.py','bootstrap.py'):compile((target/name).read_text(),name,'exec')
  for name in ('runtime/python.exe','runtime/python312.dll','runtime/DLLs/_tkinter.pyd','runtime/DLLs/tcl86t.dll','runtime/DLLs/tk86t.dll','engines/8/ffmpeg.exe','engines/8/ffprobe.exe','engines/5/ffmpeg.exe','engines/5/ffprobe.exe'):
   assert (target/name).read_bytes()[:2]==b'MZ',name
- assert '2.6.24' in (target/'INSTRUKCJA_GPU_PL.md').read_text()
+ assert '2.6.25' in (target/'INSTRUKCJA_GPU_PL.md').read_text()
  engines=json.loads((target/'engines/manifest.json').read_text())
  assert set(engines)=={'5','8'}
  for major,pair in engines.items():

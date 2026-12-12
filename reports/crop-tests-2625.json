@@ -1,0 +1,57 @@
+{
+  "version": "2.6.25 GPU CROP AV",
+  "unit_suite": {
+    "passed": 88,
+    "failed": 0,
+    "ffmpeg_major": 8
+  },
+  "portable_selftest": {
+    "passed": 95,
+    "failed": 0
+  },
+  "ffmpeg5_stream_suite": {
+    "passed": 5,
+    "failed": 0
+  },
+  "user_crop": "crop=w=1748:h=1080:x=26:y=0:keep_aspect=0:exact=0",
+  "user_crop_workers": {
+    "ffmpeg_majors": [
+      5,
+      8
+    ],
+    "native_CPU_two_pass": true,
+    "source": "1920x1080",
+    "output": "960x594",
+    "frames": 30,
+    "audio": true
+  },
+  "crop_pixels": {
+    "software_GPU_substitute": true,
+    "frames_each": 530,
+    "cases": [
+      "crop_before_scale",
+      "crop_after_scale",
+      "delogo_crop_scale"
+    ]
+  },
+  "crop10bit": {
+    "software_GPU_substitute": true,
+    "frames": 300,
+    "low_bits_exact": true,
+    "SAR_and_colour_preserved": true
+  },
+  "actual_AppImage": {
+    "source_exact": true,
+    "Main10_hvc1": true,
+    "audio": true,
+    "Polish_SRT": true
+  },
+  "windows_payload": {
+    "PE64_GUI": true,
+    "files_verified": 1814,
+    "both_engine_manifests": true,
+    "source_exact": true
+  },
+  "physical_GPU_tested": false,
+  "native_Windows_executed": false
+}

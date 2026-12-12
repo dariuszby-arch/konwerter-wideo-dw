@@ -63,7 +63,13 @@ class TwoPass(unittest.TestCase):
         self.check_picture_and_audio_pipeline(True)
     def test_delogo_lanczos_enable_preserves_all_frames_across_parts(self):
         self.check_picture_and_audio_pipeline(True,"delogo=x=10:y=10:w=20:h=20:enable='between(t,5,16)',scale=80:48:flags=lanczos")
-    def check_picture_and_audio_pipeline(self,continuous,effect=None):
+    def test_crop_before_scale_uses_one_reader_and_preserves_every_picture(self):
+        self.check_picture_and_audio_pipeline(True,'crop=128:80:16:8,scale=80:48:flags=lanczos',hybrid_crop=True)
+    def test_crop_after_scale_keeps_resized_coordinates(self):
+        self.check_picture_and_audio_pipeline(True,'scale=80:48:flags=lanczos,crop=64:40:8:4',hybrid_crop=True)
+    def test_crop_and_delogo_keep_order_and_enable_across_parts(self):
+        self.check_picture_and_audio_pipeline(True,"delogo=x=10:y=10:w=20:h=20:enable='between(t,5,16)',crop=128:80:16:8,scale=80:48:flags=lanczos",hybrid_crop=True)
+    def check_picture_and_audio_pipeline(self,continuous,effect=None,hybrid_crop=False):
         with tempfile.TemporaryDirectory(prefix='GPU dwa przebiegi ą ') as d:
             w=Path(d);source=w/'oryginał.mkv';output=w/'wynik.mp4'
             subprocess.run([str(FF),'-v','error','-y','-f','lavfi','-i','testsrc2=s=160x96:r=25',
@@ -76,6 +82,7 @@ class TwoPass(unittest.TestCase):
             b=self.backend('nvenc');b.update(depth=8,input_options=[],filter_override=None if continuous else 'scale=160:96',hardware_frames=False)
             base=[str(FF),'-v','error','-y','-i',str(source),'-map','0:v:0']
             effect=effect or "eq=brightness='0.02*sin(t)':eval=frame"
+            if hybrid_crop:b.update(hybrid_crop=True,filter_override=effect)
             if continuous:base+=['-vf',effect]
             events=[];m._emit_callback=events.append
             # Lossless software substitution proves the source-picture selection

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Konwerter Wideo DW 2.6.24 DELOGO AV — interfejs Windows / Linux, Python 3.9+.
+"""Konwerter Wideo DW 2.6.25 DELOGO AV — interfejs Windows / Linux, Python 3.9+.
 Oparty na dostarczonym nnxx2przebieg_detektywi_540p_filmy.py.
 Uruchom: python Konwerter_Wideo_2_6_18_GPU.py. Przeciąganie plików: tkinterdnd2==0.7.0.
 """
@@ -1077,7 +1077,7 @@ import time
 import traceback
 import uuid
 
-APP_VERSION = '2.6.24 GPU DELOGO AV' if os.name=='nt' else '2.6.24 MX GPU DELOGO AV'
+APP_VERSION = '2.6.25 GPU CROP AV' if os.name=='nt' else '2.6.25 MX GPU CROP AV'
 # Zasoby EXE / AppImage mogą być rozpakowane w katalogu tymczasowym. Gotowe filmy
 # i ustawienia nie mogą być tam zapisywane.
 BUNDLE_DIR = Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
@@ -12409,7 +12409,7 @@ def gpu_simple_filter2619(combined,kind,depth):
 def prepare_gpu_pipeline2619(ffmpeg,source,info,plan,combined):
     b=_VIDEO_BACKEND2618
     if not b or not b['gpu']:return
-    b.update(input_options=[],hardware_frames=False,filter_override=None,hybrid_delogo=False)
+    b.update(input_options=[],hardware_frames=False,filter_override=None,hybrid_delogo=False,hybrid_crop=False)
     b.pop('probe_fps',None)
     kind=b.get('kind','qsv');fmt='p010le' if b['depth']==10 else 'nv12'
     b['pipeline']='Dekodowanie i filtry: CPU; kodowanie: '+kind.upper()+'.'
@@ -12993,6 +12993,7 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
         and str(info.get('start_time','')) in ('0','0.0','0.000000')
         and _VIDEO_BACKEND2618.get('filter_override') is not None
         and not _VIDEO_BACKEND2618.get('hybrid_delogo')
+        and not _VIDEO_BACKEND2618.get('hybrid_crop')
         and not seek_barrier)
     try:
         if not fast_seek:
@@ -13151,6 +13152,34 @@ def delogo_cuda_filter2624(combined,depth):
     return ','.join([*prefix,'format=nv12','hwupload_cuda',scale,*suffix])
 
 
+def crop_cuda_filter2625(combined,depth):
+    """Keep Crop on CPU and resize on CUDA, without moving either filter."""
+    if depth not in (8,10):return None
+    fmt='p010le' if depth==10 else 'nv12'
+    before=[];after=[];scale=None;seen_crop=False
+    for part in split_filter_chain(combined):
+        match=re.fullmatch(r'scale=(?:w=)?(-?\d+):(?:h=)?(-?\d+)(?::flags=(lanczos|bilinear|bicubic))?',part)
+        if match:
+            if scale is not None:return None
+            w,h,algo=match.groups()
+            scale=f'scale_cuda=w={w}:h={h}:interp_algo={algo or "bicubic"}:format={fmt}'
+            continue
+        kind=parse_video_filter(part)['kind']
+        if kind in ('crop','delogo'):
+            if kind=='delogo' and depth!=8:return None
+            seen_crop|=kind=='crop'
+        elif not re.fullmatch(r'(?:setparams|setsar|setdar)=[^;\[\]]+',part):return None
+        (before if scale is None else after).append(part)
+    if not seen_crop or scale is None:return None
+    result=[*before,'format='+fmt,'hwupload_cuda',scale]
+    if any(parse_video_filter(p)['kind'] in ('crop','delogo') or p.startswith('setparams=') for p in after):
+        # A crop after resize uses coordinates of the resized picture. Never
+        # move it before resize or silently change its dimensions/expressions.
+        result+=['hwdownload','format='+fmt,*after,'format='+fmt,'hwupload_cuda']
+    else:result+=after
+    return ','.join(result)
+
+
 def benchmark_filter2624(ffmpeg,source,filters,backend,input_options):
     # Full size, real source and identical QP/preset for all compared routes.
     # A finite frame count is for this probe only, never for the real export.
@@ -13168,28 +13197,36 @@ def benchmark_filter2624(ffmpeg,source,filters,backend,input_options):
 
 
 def prepare_delogo_pipeline2624(ffmpeg,source,info,combined,backend):
-    filters=delogo_cuda_filter2624(combined,backend['depth'])
+    filters=delogo_cuda_filter2624(combined,backend['depth']) or crop_cuda_filter2625(combined,backend['depth'])
     if filters is None:return False
+    kinds={parse_video_filter(p)['kind'] for p in split_filter_chain(combined)}
+    title='Crop + DeLogo' if {'crop','delogo'}<=kinds else 'Crop' if 'crop' in kinds else 'DeLogo'
     signature=Path(source).stat()
     key=(ffmpeg,str(source),signature.st_size,signature.st_mtime_ns,combined,backend['codec'],
-         VIDEO_HW_DECODE,FILTER_THREADS,FIRST_PASS_PRESET,GPU_MEMORY)
+         VIDEO_HW_DECODE,FILTER_THREADS,FIRST_PASS_PRESET,GPU_MEMORY,backend['depth'])
     if key not in _DELOGO_PIPELINES2624:
         candidates=[(['-hwaccel','none'],'CPU')]
         if VIDEO_HW_DECODE!='CPU':candidates.append((['-hwaccel','cuda','-extra_hw_frames','2'],'NVDEC'))
         results=[]
         for options,name in candidates:
             score,reason=benchmark_filter2624(ffmpeg,source,filters,backend,options)
-            print(f'Próba DeLogo: dekoder={name}, Lanczos CUDA, FFmpeg={ffmpeg}, wątki filtrów={FILTER_THREADS}, FPS próbki={score:.1f}.')
+            print(f'Próba {title}: dekoder={name}, skalowanie CUDA, FFmpeg={ffmpeg}, wątki filtrów={FILTER_THREADS}, FPS próbki={score:.1f}.')
             if score:results.append((score,options,name))
-            else:print('Uwaga: hybryda DeLogo niedostępna: '+reason[-650:])
+            else:print(f'Uwaga: hybryda {title} niedostępna: '+reason[-650:])
         _DELOGO_PIPELINES2624[key]=max(results,key=lambda r:r[0]) if results else None
     chosen=_DELOGO_PIPELINES2624[key]
     if chosen is None:
-        backend['reason']+=' Hybryda DeLogo nie przeszła próby. Zachowuję filtry CPU i ich parametry.'
+        backend['reason']+=f' Hybryda {title} nie przeszła próby. Zachowuję filtry CPU i ich parametry.'
         return False
     score,options,name=chosen
-    backend.update(input_options=options,hardware_frames=True,filter_override=filters,hybrid_delogo=True,
-        probe_fps=score,pipeline=f'{name} → DeLogo CPU → Lanczos CUDA → NVENC; wątki filtrów: {FILTER_THREADS}.')
+    stages=[]
+    for part in split_filter_chain(combined):
+        kind=parse_video_filter(part)['kind']
+        if kind in ('crop','delogo'):stages.append(('Crop' if kind=='crop' else 'DeLogo')+' CPU')
+        elif part.startswith('scale='):stages.append('Skalowanie CUDA')
+    backend.update(input_options=options,hardware_frames=True,filter_override=filters,
+        hybrid_delogo='delogo' in kinds,hybrid_crop='crop' in kinds,probe_fps=score,
+        pipeline=' → '.join([name,*stages,'NVENC'])+f'; wątki filtrów: {FILTER_THREADS}.')
     return True
 
 

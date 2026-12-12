@@ -56,6 +56,10 @@ class StreamFailures(unittest.TestCase):
         finally:decoder.close()
         self.assert_closed(decoder)
     def test_p010_preserves_low_bits_sar_and_colour_across_parts(self):
+        self.check_p010()
+    def test_p010_crop_preserves_low_bits_sar_colour_and_frames(self):
+        self.check_p010('crop=w=80:h=48:x=8:y=8:keep_aspect=0:exact=0')
+    def check_p010(self,crop=''):
         source=self.w/'source.mkv';output=self.w/'output.mkv'
         m.preview_command([str(FF),'-v','error','-y','-f','lavfi','-i',
             "nullsrc=s=96x64:r=25,format=yuv420p10le,geq=lum='mod(X+Y+N,1024)':cb=512:cr=512",
@@ -67,6 +71,9 @@ class StreamFailures(unittest.TestCase):
             label='Software test substitute',reason='',hardware_frames=False,input_options=[],filter_override=None)
         plan=m.resolve_media_plan(str(FP),source,{k:getattr(m,k) for k in m.SETTINGS_KEYS})
         base=[str(FF),'-v','error','-y','-i',str(source),'-map','0:v:0']
+        if crop:
+            base+=['-vf',crop]
+            m._VIDEO_BACKEND2618.update(filter_override=crop,hybrid_crop=True)
         def lossless(*args,**kwargs):
             # The software H.264 High 4:4:4 lossless test codec accepts 10-bit
             # input and generic colour flags. This does not claim GPU H.264 10-bit.
@@ -77,10 +84,12 @@ class StreamFailures(unittest.TestCase):
         events=[];m._emit_callback=events.append
         with patch.object(m,'video_options',side_effect=lossless),patch.object(m,'gpu_analysis_options2620',side_effect=lossless):
             m.run_gpu_two_pass2620(str(FF),str(FP),base,[],plan,'',500,output,self.w,self.w/'job.log',{'avg_frame_rate':'25/1'})
-        def pixels(path):
+        def pixels(path,filters=''):
             import subprocess
-            return subprocess.check_output([str(FF),'-v','error','-i',str(path),'-map','0:v','-pix_fmt','yuv420p10le','-f','rawvideo','-'])
-        before=pixels(source);after=pixels(output)
+            command=[str(FF),'-v','error','-i',str(path),'-map','0:v']
+            if filters:command+=['-vf',filters]
+            return subprocess.check_output(command+['-pix_fmt','yuv420p10le','-f','rawvideo','-'])
+        before=pixels(source,crop);after=pixels(output)
         self.assertEqual(hashlib.sha256(before).digest(),hashlib.sha256(after).digest())
         self.assertTrue(any(int.from_bytes(before[i:i+2],'little')%4 for i in range(0,96*64*2,2)))
         info=m.gpu_stream_info2621(str(FP),output)
