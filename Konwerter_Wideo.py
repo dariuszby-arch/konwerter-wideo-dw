@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Konwerter Wideo 2.6.19 MX GPU FONT1 — interfejs Windows / Linux, Python 3.9+.
+"""Konwerter Wideo DW 2.6.24 DELOGO AV — interfejs Windows / Linux, Python 3.9+.
 Oparty na dostarczonym nnxx2przebieg_detektywi_540p_filmy.py.
 Uruchom: python Konwerter_Wideo_2_6_18_GPU.py. Przeciąganie plików: tkinterdnd2==0.7.0.
 """
@@ -55,6 +55,8 @@ FIRST_PASS_PRESET="fast" # preset analizy (pierwszego przebiegu); PRESET dotyczy
 CRF=26           # 0–51; używany tylko gdy TARGET_SIZE_MB=0; niższy = wyższa jakość
 # Takie samo CRF w x264 i x265 nie gwarantuje tej samej jakości ani rozmiaru.
 THREADS=0        # 0 = automatycznie; np. 4 = limit wątków
+FILTER_THREADS=2  # Oddzielnie od wątków dekodera/kodera; 0 = FFmpeg Auto.
+FFMPEG_ENGINE='Auto'
 X265_PARAMS="psy-rd=1.0:log-level=warning" # dodatkowe parametry tylko dla libx265
 X264_PARAMS=""                           # dodatkowe parametry tylko dla libx264; "" = domyślne
 VIDEO_STREAM="0:v:0"                     # pierwsza ścieżka obrazu
@@ -546,7 +548,7 @@ def video_options(pass_number, bitrate, sync, two_pass=True):
     size_mode = TARGET_SIZE_MB > 0
     preset = FIRST_PASS_PRESET if size_mode and pass_number == 1 else PRESET
     args = ['-c:v', VIDEO_CODEC, '-preset', preset, '-threads', str(THREADS),
-            '-filter_threads', str(THREADS), *sync]
+            '-filter_threads', str(FILTER_THREADS), *sync]
     args += ['-b:v', f'{bitrate}k'] if size_mode else ['-crf', str(CRF)]
     if VIDEO_CODEC == 'libx265':
         params = X265_PARAMS
@@ -632,6 +634,8 @@ def validate():
             0 < AV_SYNC_TOLERANCE_SECONDS <= 5,
             'AV_SYNC_TOLERANCE_SECONDS musi wynosić > 0 i <= 5 sekund.')
     require(isinstance(THREADS, int) and 0 <= THREADS <= 256, 'THREADS: 0–256.')
+    require(isinstance(FILTER_THREADS,int) and 0<=FILTER_THREADS<=256,'Wątki filtrów: 0–256.')
+    require(FFMPEG_ENGINE in ('Auto','FFmpeg 5','FFmpeg 8','Własne ścieżki'),'Nieznany wybór FFmpeg.')
     require(isinstance(AUDIO_CHANNELS, int) and 1 <= AUDIO_CHANNELS <= 64, 'AUDIO_CHANNELS: 1–64.')
     require(AUDIO_CODEC and OUTPUT_FORMAT and VIDEO_STREAM and AUDIO_STREAM, 'Puste ustawienie kodeka, formatu lub ścieżki.')
     require(re.fullmatch('[a-zA-Z0-9]+', OUTPUT_EXTENSION), 'Rozszerzenie: bez kropki.')
@@ -672,7 +676,7 @@ def video_sync_options(help_text):
 
 
 def engine_main(argv):
-    global _VIDEO_BACKEND2618
+    global _VIDEO_BACKEND2618, _TOOL_PATHS
     if argv and argv[0] in ('--help', '-h'):
         print(__doc__)
         return 0
@@ -683,6 +687,7 @@ def engine_main(argv):
     lines = list_path.read_text(encoding='utf-8-sig').splitlines()
     ffmpeg = executable('ffmpeg')
     ffprobe = executable('ffprobe')  # Kontrola AV zawsze wymaga ffprobe.
+    session_tools={'ffmpeg':ffmpeg,'ffprobe':ffprobe}
     encoders = capture([ffmpeg, '-hide_banner', '-encoders'])
     help_text = capture([ffmpeg, '-hide_banner', '-h', 'full'])
     audio_cache={}
@@ -729,10 +734,17 @@ def engine_main(argv):
             if test_input and not same_file(source, test_input):
                 continue
             require(source.is_file(), f'Brak filmu: {source}')
+            ffmpeg,ffprobe=select_engine2624(source,','.join(filter(None,[vf,VIDEO_FILTER])),session_tools)
+            encoders=capture([ffmpeg,'-hide_banner','-encoders'])
+            help_text=capture([ffmpeg,'-hide_banner','-h','full'])
+            sync=video_sync_options(help_text)
+            _TOOL_PATHS={'ffmpeg':ffmpeg,'ffprobe':ffprobe}
             if TEST_MODE:
                 selected = True
             info=video_metadata(ffprobe,source)
             _VIDEO_BACKEND2618=resolve_encoder2618(ffmpeg,info)
+            if _VIDEO_BACKEND2618['depth']==10 and any(parse_video_filter(p)['kind']=='delogo' for p in split_filter_chain(','.join(filter(None,[vf,VIDEO_FILTER])))):
+                raise ValueError('DeLogo w FFmpeg 5/8 obsługuje 8-bit. Aby uniknąć cichej utraty precyzji, wybierz jawnie wyjście 8-bit albo wyłącz DeLogo dla materiału 10-bit.')
             require(re.search(r'\s'+re.escape(_VIDEO_BACKEND2618['codec'])+r'\s',encoders),'FFmpeg nie obsługuje '+_VIDEO_BACKEND2618['codec'])
             announce_encoder2618()
             suffix=output_suffix({key:globals()[key] for key in SETTINGS_KEYS})
@@ -844,7 +856,7 @@ def engine_main(argv):
             if plan.get('timeline'):
                 graph=work/'ts_filtry.txt';graph.write_text(ts_filter_graph(plan,combined,audio_filter,rate or '25',VIDEO_STREAM),encoding='utf-8')
                 graph_option='-filter_complex_script' if re.search(r'^\s*-filter_complex_script(?=[\s\[]|$)',help_text,re.M) else '-/filter_complex'
-                base+=[graph_option,str(graph),'-filter_complex_threads',str(THREADS or 2)]
+                base+=[graph_option,str(graph),'-filter_complex_threads',str(FILTER_THREADS)]
             elif combined:
                 base += ['-vf', combined]
             print(f'\nPrzetwarzam: {source}\nFiltry: {combined}')
@@ -987,8 +999,8 @@ def engine_main(argv):
                 if abs(delta) > SIZE_TOLERANCE_PERCENT:
                     print('Ostrzeżenie: przekroczono tolerancję rozmiaru; rozmiar jest przybliżony.')
             verify_media_output(ffprobe,temp_output,plan)
-            if av_review_messages:raise AVTimingReview2624(' '.join(av_review_messages))
             check_cancel()
+            if av_review_messages:raise AVTimingReview2624(' '.join(av_review_messages))
             if OVERWRITE:
                 os.replace(temp_output, output)
             elif os.name == 'nt':
@@ -1009,8 +1021,13 @@ def engine_main(argv):
         except (ValueError, OSError) as exc:
             review_output=None
             if conversion_complete and temp_output is not None:
-                try:review_output=preserve_encoded_candidate263(temp_output,source)
-                except OSError:review_output=temp_output
+                try:review_output=preserve_encoded_candidate263(temp_output,source,strict=isinstance(exc,AVTimingReview2624))
+                except OSError as save_error:
+                    exc=OSError(str(exc)+' Nie udało się zachować pliku: '+str(save_error))
+                    if temp_output.is_file():
+                        review_output=temp_output
+                if review_output is not None and (not review_output.is_file() or review_output.stat().st_size<=0):
+                    review_output=None
                 if review_output is not None:
                     temp_output=None
                     print('Zachowano ukończony plik do sprawdzenia: '+str(review_output))
@@ -1021,7 +1038,7 @@ def engine_main(argv):
             engine_event('item_end', status='review' if needs_review else 'error', message=detail,
                          output=str(review_output) if review_output is not None else '',verification='needs_review' if needs_review else 'failed')
             message = f'[Wiersz {number}] {detail}'
-            print(message, file=sys.stderr)
+            print(message, file=sys.stdout if needs_review else sys.stderr)
             with error_log.open('a', encoding='utf-8') as stream:
                 stream.write(message+'\n')
                 if work and (work/'ffmpeg.log').exists():
@@ -1060,7 +1077,7 @@ import time
 import traceback
 import uuid
 
-APP_VERSION = '2.6.23 GPU AV FIX1' if os.name=='nt' else '2.6.23 MX GPU AV FIX1'
+APP_VERSION = '2.6.24 GPU DELOGO AV' if os.name=='nt' else '2.6.24 MX GPU DELOGO AV'
 # Zasoby EXE / AppImage mogą być rozpakowane w katalogu tymczasowym. Gotowe filmy
 # i ustawienia nie mogą być tam zapisywane.
 BUNDLE_DIR = Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
@@ -1074,7 +1091,7 @@ def default_output_directory():
 SETTINGS_KEYS = (
     'OUTPUT_DIR ERROR_LOG_NAME TEMP_DIR OUTPUT_SUFFIX OVERWRITE TARGET_SIZE_MB '
     'SIZE_RESERVE_PERCENT SIZE_TOLERANCE_PERCENT TEST_MODE TEST_FILE TEST_START TEST_DURATION '
-    'VIDEO_ENCODER VIDEO_HW_DECODE GPU_MEMORY VIDEO_DEPTH VIDEO_CODEC PRESET FIRST_PASS_PRESET CRF THREADS X265_PARAMS X264_PARAMS VIDEO_STREAM '
+    'FFMPEG_ENGINE FILTER_THREADS VIDEO_ENCODER VIDEO_HW_DECODE GPU_MEMORY VIDEO_DEPTH VIDEO_CODEC PRESET FIRST_PASS_PRESET CRF THREADS X265_PARAMS X264_PARAMS VIDEO_STREAM '
     'VIDEO_TAG VIDEO_FPS_MODE VIDEO_FILTER NORMALIZE_TS_TIMESTAMPS SOURCE_FPS '
     'AV_SYNC_TOLERANCE_SECONDS GENERATE_MISSING_TS_PTS REPAIR_INVALID_COLOR_TRC '
     'AUDIO_STREAM TRACKS_JSON EXTERNAL_SUBTITLES_JSON TS_REPAIR_JSON AUDIO_CODEC AUDIO_BITRATE AUDIO_CHANNELS NORMALIZE AUDIO_MIX_FILTER '
@@ -1213,6 +1230,12 @@ def tool_file_available(path):
 
 def executable(name):
     explicit = _TOOL_PATHS.get(name, '')
+    if FFMPEG_ENGINE in ('FFmpeg 5','FFmpeg 8'):
+        return engine_pair2624(FFMPEG_ENGINE[-1])[name]
+    if FFMPEG_ENGINE=='Auto' and (not explicit or not tool_file_available(Path(explicit)) or bundled_path2624(explicit)):
+        for major in ('8','5'):
+            pair=engine_pair2624(major,required=False)
+            if pair:return pair[name]
     filename = tool_filename(name)
     if explicit:
         candidate = Path(explicit).expanduser().absolute()
@@ -1676,20 +1699,34 @@ def clean_teletext_srt(text,options=None,language='pol'):
     return result,stats
 
 
+def teletext_tool2624(ffmpeg):
+    # The supplied FF8 builds omit libzvbi. Only subtitle extraction uses FF5;
+    # the chosen video/audio engine remains pinned for both encoding stages.
+    if (BUNDLE_DIR/'engines/manifest.json').is_file() and Path(ffmpeg).resolve().is_relative_to(BUNDLE_DIR.resolve()):
+        pair=engine_pair2624('5',required=False)
+        if pair:return pair['ffmpeg'],True
+    return ffmpeg,False
+
+
 def teletext_extract_command(ffmpeg,source,track,target,options=None):
+    ffmpeg,legacy=teletext_tool2624(ffmpeg)
     options=normalise_teletext_options(options)
     args=[ffmpeg,'-hide_banner','-nostdin','-loglevel','warning','-y','-fflags','+genpts',
           '-fix_sub_duration','-txt_format','text','-txt_page',options['page']]
     # Sam wybór napisów w TS może przesunąć pierwszy dialog do 00:00.
     # Zachowaj PTS i odejmij początek całego nagrania, zamiast początku ścieżki.
     if 'source_start_time' in track:
-        args+=['-copyts','-itsoffset',format(-track['source_start_time'],'.6f')]
+        args+=['-copyts']
+        if not legacy:args+=['-itsoffset',format(-track['source_start_time'],'.6f')]
     region=teletext_region(options,track['language'])
     if region>=0:args+=['-txt_default_region',str(region)]
-    return args+['-i',str(source),'-map',f"0:{track['index']}",'-vn','-an','-dn','-c:s','srt','-f','srt',str(target)]
+    args+=['-i',str(source),'-map',f"0:{track['index']}",'-vn','-an','-dn','-c:s','srt','-f','srt']
+    if legacy and 'source_start_time' in track:args+=['-output_ts_offset',format(-track['source_start_time'],'.6f')]
+    return args+[str(target)]
 
 
 def check_teletext_decoder(ffmpeg,cancel=None):
+    ffmpeg,_=teletext_tool2624(ffmpeg)
     out,err=preview_command([ffmpeg,'-hide_banner','-h','decoder=libzvbi_teletextdec'],cancel,timeout=15)
     help_text=out.decode('utf-8',errors='replace')+err
     require('txt_page' in help_text and 'txt_format' in help_text,
@@ -4321,6 +4358,7 @@ class ConverterApp:
         themed_tag(self.tree,'done',foreground='GREEN')
         themed_tag(self.tree,'error',foreground='RED')
         themed_tag(self.tree,'skipped',foreground='ORANGE')
+        themed_tag(self.tree,'review',foreground='ORANGE')
         themed_tag(self.tree,'off',foreground='OFF_FG')
         themed_tag(self.tree,'active',foreground='ACCENT')
         themed_tag(self.tree,'stripe0',background='TREE_BG')
@@ -4526,7 +4564,8 @@ class ConverterApp:
         self._section(p,'Rozmiar i zasoby')
         self._field(p,'SIZE_RESERVE_PERCENT','Rezerwa na kontener [0–20%]')
         self._field(p,'SIZE_TOLERANCE_PERCENT','Tolerancja rozmiaru [%]',help_text='Przekroczenie wyświetla ostrzeżenie. Film nie jest ucinany do zadanego rozmiaru.')
-        self._field(p,'THREADS','Limit wątków [0–256]',help_text='0 = automatycznie; np. 4 = limit. Dotyczy kodera i filtrów.')
+        self._field(p,'THREADS','Limit wątków kodera [0–256]',help_text='0 = automatycznie; np. 4 = limit wątków kodera.')
+        self._field(p,'FILTER_THREADS','Wątki filtrów [0–256]',help_text='2 = ustawienie sprawdzone z DeLogo; 0 = Auto FFmpeg. Niezależne od liczby wątków kodera.')
         self._field(p,'TEMP_DIR','Folder plików tymczasowych',browse='directory',help_text='Statystyki przebiegów są usuwane po zakończeniu. Folder musi mieć wolne miejsce.')
         self._section(p,'Ochrona synchronizacji TS')
         self._field(p,'AV_SYNC_TOLERANCE_SECONDS','Tolerancja zmiany przesunięcia A/V [s]',help_text='Powyżej 0, maksymalnie 5. Kontrola początku i końca z metadanych; nie jest to analiza ruchu ust.')
@@ -4545,6 +4584,7 @@ class ConverterApp:
         self._section(p,'FFmpeg i ffprobe','EXE / AppImage zawierają biblioteki. Sam plik .py potrzebuje Pythona z tkinter oraz tkinterdnd2==0.7.0 do przeciągania. Program korzysta z lokalnych plików FFmpeg i FFprobe.')
         self._field(p,'FFMPEG_PATH','Ścieżka do FFmpeg (puste = szukaj)',browse='program')
         self._field(p,'FFPROBE_PATH','Ścieżka do ffprobe (puste = szukaj)',browse='program')
+        self._field(p,'FFMPEG_ENGINE','Silnik FFmpeg',choices=['Auto','FFmpeg 5','FFmpeg 8','Własne ścieżki'],help_text='Auto porównuje dostępne silniki na krótkiej próbce filmu. Oba etapy używają wybranego silnika. Własne ścieżki zachowują ręczny wybór programów.')
         row=ttk.Frame(p,style='Panel.TFrame')
         row.pack(fill='x',pady=(0,15))
         self._button(row,'Wykryj automatycznie',self._auto_detect,side='left')
@@ -4999,7 +5039,7 @@ class ConverterApp:
         if entry.get('settings'):vf=f"[{entry.get('profile_name','Profil')}] "+vf
         repair=normalise_ts_repair(entry.get('ts_repair'))
         if repair['enabled']:
-            cuts=ts_active_cuts(repair);label='Montaż' if repair.get('kind')=='edit26' else 'TS';vf=('['+label+' −'+f'{sum(b-a for a,b in cuts):.2f} s] ' if cuts else '[Naprawa] ')+vf
+            cuts=ts_active_cuts(repair);repair_label='Montaż' if repair.get('kind')=='edit26' else 'TS';vf=('['+repair_label+' −'+f'{sum(b-a for a,b in cuts):.2f} s] ' if cuts else '[Naprawa] ')+vf
         speed=f"{runtime['speed']:.2f}×" if state=='encoding' and runtime.get('speed',0)>0 else '—'
         eta=format_remaining(runtime.get('remaining')) if state=='encoding' else '—'
         return (path.name,duration,label,speed,eta,vf or '—',size)
@@ -5520,7 +5560,8 @@ class ConverterApp:
         win.grab_set()
 
     def _configure_tools(self):
-        global _TOOL_PATHS,_TOOL_DIRS
+        global _TOOL_PATHS,_TOOL_DIRS,FFMPEG_ENGINE
+        FFMPEG_ENGINE=self.vars['FFMPEG_ENGINE'].get()
         _TOOL_PATHS={'ffmpeg':self.vars['FFMPEG_PATH'].get().strip(),'ffprobe':self.vars['FFPROBE_PATH'].get().strip()}
         _TOOL_DIRS=[str(Path(e['path']).parent) for e in self.entries]
         _TOOL_DIRS += [str(Path(p).parent) for p in _TOOL_PATHS.values() if p]
@@ -6022,7 +6063,7 @@ class ConverterApp:
             except OSError as exc:
                 messagebox.showerror('Wynik',str(exc))
         else:
-            messagebox.showinfo('Wynik','Zaznacz plik ze statusem Gotowe lub Pominięty, którego wynik istnieje.')
+            messagebox.showinfo('Wynik','Zaznacz plik z istniejącym wynikiem: Gotowe, Do sprawdzenia A/V lub Pominięty.')
 
     def show_help(self):
         try:
@@ -11060,7 +11101,7 @@ def compile_frame_selection263(timeline,index):
     timeline['expected_pts']=[ts_mapped_time(t,cuts)-origin for n,t in selected]
 
 
-def preserve_encoded_candidate263(temporary,source):
+def preserve_encoded_candidate263(temporary,source,strict=False):
     temporary=Path(temporary)
     if not temporary.is_file() or temporary.stat().st_size<=0:return None
     target=temporary.parent/('DO_SPRAWDZENIA_'+Path(source).stem[:50]+'_'+uuid.uuid4().hex[:8]+temporary.suffix)
@@ -11068,6 +11109,7 @@ def preserve_encoded_candidate263(temporary,source):
     try:
         publish_subtitle(temporary,target,False);temporary.unlink(missing_ok=True);return target
     except OSError:
+        if strict:raise
         # Gdy system plików odmawia przeniesienia, zachowujemy dotychczasowy
         # plik tymczasowy i podajemy pełną ścieżkę zamiast usuwać efekt pracy.
         return temporary
@@ -12180,7 +12222,7 @@ def video_options(pass_number,bitrate,sync,two_pass=True):
             result+=['-pix_fmt','yuv420p10le' if backend['depth']==10 else 'yuv420p']
             if VIDEO_CODEC=='libx265':result+=['-profile:v','main10' if backend['depth']==10 else 'main']
         return result
-    result=['-c:v',backend['codec'],'-preset',backend['preset'],'-filter_threads',str(THREADS),*sync,
+    result=['-c:v',backend['codec'],'-preset',backend['preset'],'-filter_threads',str(FILTER_THREADS),*sync,
             '-pix_fmt','p010le' if backend['depth']==10 else 'nv12']
     if backend['codec']=='hevc_qsv':result+=['-profile:v','main10' if backend['depth']==10 else 'main']
     if TARGET_SIZE_MB:
@@ -12263,7 +12305,7 @@ def nvenc_preset2619(preset):
 
 def hardware_options2619(backend,bitrate=1000,sync=()):
     kind=backend['kind'];depth=backend['depth'];fmt='p010le' if depth==10 else 'nv12'
-    result=['-c:v',backend['codec'],'-filter_threads',str(THREADS or 2),*sync]
+    result=['-c:v',backend['codec'],'-filter_threads',str(FILTER_THREADS),*sync]
     if kind=='nvenc':
         result+=['-preset',backend['preset'],'-rc','vbr']
         if GPU_MEMORY=='Oszczędny (2 GB)':
@@ -12367,10 +12409,13 @@ def gpu_simple_filter2619(combined,kind,depth):
 def prepare_gpu_pipeline2619(ffmpeg,source,info,plan,combined):
     b=_VIDEO_BACKEND2618
     if not b or not b['gpu']:return
-    b.update(input_options=[],hardware_frames=False,filter_override=None)
+    b.update(input_options=[],hardware_frames=False,filter_override=None,hybrid_delogo=False)
+    b.pop('probe_fps',None)
     kind=b.get('kind','qsv');fmt='p010le' if b['depth']==10 else 'nv12'
     b['pipeline']='Dekodowanie i filtry: CPU; kodowanie: '+kind.upper()+'.'
     if kind=='vaapi':b['input_options']=['-vaapi_device',b['device']]
+    if kind=='nvenc' and not plan.get('timeline') and not b.get('force_cpu_decode'):
+        if prepare_delogo_pipeline2624(ffmpeg,source,info,combined,b):return
     if VIDEO_HW_DECODE=='CPU' or b.get('force_cpu_decode'):return
     simple=None if plan.get('timeline') else gpu_simple_filter2619(combined,kind,b['depth'])
     candidates=[]
@@ -12837,7 +12882,7 @@ def gpu_stream_command2621(ffmpeg,base,plan,work,common,fmt):
     extra=('hwdownload,' if b.get('hardware_frames') else '')+'format='+fmt
     backend=dict(b,gpu=False) if b.get('kind')=='vaapi' and not b.get('hardware_frames') else b
     result=gpu_video_base2620(base,plan,work,'gpu-stream',','.join(filter(None,[common,extra])),backend=backend)
-    return result+['-an','-sn','-dn','-filter_threads',str(THREADS or 2),'-c:v','rawvideo','-threads:v','1',
+    return result+['-an','-sn','-dn','-filter_threads',str(FILTER_THREADS),'-c:v','rawvideo','-threads:v','1',
                    '-pix_fmt',fmt,'-fps_mode:v','passthrough','-f','rawvideo','pipe:1']
 
 
@@ -12947,6 +12992,7 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
         and not plan.get('ts_repair',{}).get('enabled') and abs(offset)<.00001
         and str(info.get('start_time','')) in ('0','0.0','0.000000')
         and _VIDEO_BACKEND2618.get('filter_override') is not None
+        and not _VIDEO_BACKEND2618.get('hybrid_delogo')
         and not seek_barrier)
     try:
         if not fast_seek:
@@ -13043,6 +13089,153 @@ def run_gpu_two_pass2620(ffmpeg,ffprobe,base,sync,plan,audio_filter,bitrate,outp
     finally:
         if decoder:decoder.close()
         _GPU_PROGRESS2620=None
+
+
+_ENGINE_PAIRS2624={}
+_DELOGO_PIPELINES2624={}
+
+
+def bundled_path2624(path):
+    candidate=Path(path).absolute()
+    return any(candidate.is_relative_to(root.absolute()) for root in (BUNDLE_DIR,APP_DIR))
+
+
+def engine_pair2624(major,required=True):
+    """Use a complete, verified local pair; never download at runtime."""
+    import hashlib
+    key=(str(BUNDLE_DIR),str(major))
+    if key in _ENGINE_PAIRS2624:return dict(_ENGINE_PAIRS2624[key])
+    manifest=BUNDLE_DIR/'engines'/'manifest.json'
+    if not manifest.is_file():
+        require(not required,'Pakiet nie zawiera FFmpeg '+str(major)+'.')
+        return None
+    data=json.loads(manifest.read_text(encoding='utf-8')).get(str(major))
+    if not data:
+        require(not required,'Pakiet nie zawiera FFmpeg '+str(major)+'.')
+        return None
+    for relative,digest in data['sha256'].items():
+        check_cancel()
+        path=(BUNDLE_DIR/relative).resolve()
+        require(path.is_relative_to(BUNDLE_DIR.resolve()),'Nieprawidłowa ścieżka silnika FFmpeg.')
+        require(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest()==digest,
+                'Niezgodna suma pliku silnika: '+relative+'. Uruchom ponownie oryginalny pakiet.')
+    pair={name:str(BUNDLE_DIR/data[name]) for name in ('ffmpeg','ffprobe')}
+    for name,path in pair.items():
+        require(tool_file_available(Path(path)),'Brak programu silnika: '+path)
+        version=capture([path,'-version']).splitlines()[0]
+        require(re.search(r'\bversion\s+n?'+re.escape(str(major))+r'\.',version),
+                'Pakiet zawiera inną wersję silnika: '+version)
+    _ENGINE_PAIRS2624[key]=pair
+    return dict(pair)
+
+
+def delogo_cuda_filter2624(combined,depth):
+    """Translate only the resize AFTER CPU DeLogo, preserving every prefix."""
+    if depth!=8:return None  # FFmpeg DeLogo supports 8-bit planar formats.
+    parts=split_filter_chain(combined);prefix=[];suffix=[];scale=None;seen_logo=False
+    for part in parts:
+        match=re.fullmatch(r'scale=(?:w=)?(-?\d+):(?:h=)?(-?\d+)(?::flags=(lanczos|bilinear|bicubic))?',part)
+        if match and scale is None:
+            if not seen_logo:return None
+            w,h,algo=match.groups()
+            scale=f'scale_cuda=w={w}:h={h}:interp_algo={algo or "bicubic"}:format=nv12'
+        elif scale is None:
+            spec=parse_video_filter(part)
+            if spec['kind'] in ('crop','delogo'):
+                prefix.append(part);seen_logo|=spec['kind']=='delogo'
+            elif re.fullmatch(r'(?:setparams|setsar|setdar)=[^;\[\]]+',part):prefix.append(part)
+            else:return None
+        elif re.fullmatch(r'(?:setdar|setsar)=[\d./:]+',part):suffix.append(part)
+        else:return None
+    if scale is None:return None
+    return ','.join([*prefix,'format=nv12','hwupload_cuda',scale,*suffix])
+
+
+def benchmark_filter2624(ffmpeg,source,filters,backend,input_options):
+    # Full size, real source and identical QP/preset for all compared routes.
+    # A finite frame count is for this probe only, never for the real export.
+    opts=hardware_options2619(dict(backend,hardware_frames=True),1000)
+    opts=remove_options2620(opts,{'-b:v','-maxrate','-bufsize','-rc','-cq','-qp','-tag:v','-preset'})
+    command=[ffmpeg,'-hide_banner','-nostdin','-v','error','-filter_threads',str(FILTER_THREADS),
+             *input_options,'-i',str(source),'-map',VIDEO_STREAM,'-frames:v','75','-vf',filters,
+             *opts,'-preset',nvenc_preset2619(FIRST_PASS_PRESET),'-rc','constqp','-qp','24',
+             '-an','-sn','-dn','-progress','pipe:2','-f','null','-']
+    started=time.monotonic();ok,log=gpu_run_probe2619(command,timeout=20)
+    elapsed=time.monotonic()-started
+    counts=re.findall(r'^frame=(\d+)\s*$',log,re.M)
+    frames=int(counts[-1]) if counts else 0
+    return (frames/max(.001,elapsed) if ok and frames>=3 else 0),log
+
+
+def prepare_delogo_pipeline2624(ffmpeg,source,info,combined,backend):
+    filters=delogo_cuda_filter2624(combined,backend['depth'])
+    if filters is None:return False
+    signature=Path(source).stat()
+    key=(ffmpeg,str(source),signature.st_size,signature.st_mtime_ns,combined,backend['codec'],
+         VIDEO_HW_DECODE,FILTER_THREADS,FIRST_PASS_PRESET,GPU_MEMORY)
+    if key not in _DELOGO_PIPELINES2624:
+        candidates=[(['-hwaccel','none'],'CPU')]
+        if VIDEO_HW_DECODE!='CPU':candidates.append((['-hwaccel','cuda','-extra_hw_frames','2'],'NVDEC'))
+        results=[]
+        for options,name in candidates:
+            score,reason=benchmark_filter2624(ffmpeg,source,filters,backend,options)
+            print(f'Próba DeLogo: dekoder={name}, Lanczos CUDA, FFmpeg={ffmpeg}, wątki filtrów={FILTER_THREADS}, FPS próbki={score:.1f}.')
+            if score:results.append((score,options,name))
+            else:print('Uwaga: hybryda DeLogo niedostępna: '+reason[-650:])
+        _DELOGO_PIPELINES2624[key]=max(results,key=lambda r:r[0]) if results else None
+    chosen=_DELOGO_PIPELINES2624[key]
+    if chosen is None:
+        backend['reason']+=' Hybryda DeLogo nie przeszła próby. Zachowuję filtry CPU i ich parametry.'
+        return False
+    score,options,name=chosen
+    backend.update(input_options=options,hardware_frames=True,filter_override=filters,hybrid_delogo=True,
+        probe_fps=score,pipeline=f'{name} → DeLogo CPU → Lanczos CUDA → NVENC; wątki filtrów: {FILTER_THREADS}.')
+    return True
+
+
+def select_engine2624(source,combined,session_tools):
+    global _VIDEO_BACKEND2618
+    choice=FFMPEG_ENGINE
+    if choice=='Własne ścieżki':return session_tools['ffmpeg'],session_tools['ffprobe']
+    if choice in ('FFmpeg 5','FFmpeg 8'):
+        pair=engine_pair2624(choice[-1]);print('Silnik: '+choice+' | '+pair['ffmpeg'])
+        return pair['ffmpeg'],pair['ffprobe']
+    # Respect existing hand-selected system tools, including /usr/bin/ffmpeg.
+    if any(globals().get(k) and tool_file_available(Path(globals()[k])) and not bundled_path2624(globals()[k]) for k in ('FFMPEG_PATH','FFPROBE_PATH')):
+        print('Auto: zachowuję ręczne ścieżki FFmpeg/ffprobe. Wybierz FFmpeg 5 lub 8, aby użyć wersji dołączonej.')
+        return session_tools['ffmpeg'],session_tools['ffprobe']
+    pairs=[]
+    for major in ('8','5'):
+        pair=engine_pair2624(major,required=False)
+        if pair:pairs.append((major,pair))
+    if not pairs:return session_tools['ffmpeg'],session_tools['ffprobe']
+    results=[];old=_VIDEO_BACKEND2618
+    try:
+        for major,pair in pairs:
+            try:
+                info=video_metadata(pair['ffprobe'],source)
+                b=resolve_encoder2618(pair['ffmpeg'],info);_VIDEO_BACKEND2618=b
+                # Only compare the optimized NVIDIA routes. Other encoders keep
+                # their existing capability-tested selection, with no speed claim.
+                if b.get('kind')!='nvenc':continue
+                if normalise_ts_repair(TS_REPAIR_JSON)['enabled']:continue
+                plan={'audio':[],'timeline':None}
+                prepare_gpu_pipeline2619(pair['ffmpeg'],source,info,plan,combined)
+                filters=b.get('filter_override')
+                if filters is None:continue
+                score=b.get('probe_fps') or benchmark_filter2624(pair['ffmpeg'],source,filters,b,b.get('input_options',[]))[0]
+                if score:results.append((score,major,pair))
+                print(f'Auto FFmpeg {major}: próba {score:.1f} FPS | {b.get("pipeline","")}')
+            except (OSError,ValueError) as exc:print('Uwaga: próba silnika '+major+': '+str(exc))
+    finally:_VIDEO_BACKEND2618=old
+    if results:
+        score,major,pair=max(results,key=lambda r:r[0])
+        print(f'Auto wybrało FFmpeg {major} na podstawie prób ({score:.1f} FPS próbki).')
+    else:
+        major,pair=pairs[0]
+        print('Auto: brak porównywalnych prób NVIDIA; używam sprawnego FFmpeg '+major+'.')
+    print('Silnik obu etapów: '+pair['ffmpeg']+' | kontrola: '+pair['ffprobe'])
+    return pair['ffmpeg'],pair['ffprobe']
 
 
 def main():

@@ -77,7 +77,7 @@ class TSClock(unittest.TestCase):
    bad=self.w/'bad.mkv'
    subprocess.run([str(FF),'-v','error','-y','-i',str(output),'-map','0:v','-map','0:a','-c','copy',
     '-bsf:v','setts=pts=PTS-STARTPTS:dts=DTS-STARTDTS','-avoid_negative_ts','disabled',str(bad)],check=True)
-   with self.assertRaisesRegex(ValueError,'ROZJAZD AUDIO'):
+   with self.assertRaisesRegex(m.AVTimingReview2624,'Różnica znaczników A/V'):
     m.verify_av_sync(str(FP),source,bad,'0:a:0',tolerance=.08)
 
 if __name__=='__main__':unittest.main(verbosity=2)

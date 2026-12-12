@@ -1,0 +1,61 @@
+{
+  "version": "2.6.24 GPU DELOGO AV",
+  "physical_GPU_tested": false,
+  "native_Windows_executed": false,
+  "unit_suite_ffmpeg8": {
+    "passed": 73,
+    "failed": 0
+  },
+  "additional_delogo_pixels": {
+    "passed": true,
+    "frames": 530,
+    "parts": 3,
+    "reference": "independent CPU filter chain with matching NV12 output",
+    "software_GPU_substitution": true
+  },
+  "focused_two_pass_suite": {
+    "passed": 9,
+    "failed": 0
+  },
+  "ts_clock_ffmpeg5": {
+    "passed": 4,
+    "failed": 0
+  },
+  "appdir_selftest": {
+    "passed": 95,
+    "failed": 0
+  },
+  "worker_integration": {
+    "passed": 5,
+    "failed": 0
+  },
+  "dual_engines_worker": {
+    "passed": 2,
+    "failed": 0,
+    "two_passes": true
+  },
+  "actual_AppImage": {
+    "passed": true,
+    "Main10": true,
+    "hvc1": true,
+    "audio": true,
+    "Polish_SRT": true,
+    "current_source_exact": true
+  },
+  "windows_payload": {
+    "passed": true,
+    "verified_files": 1814,
+    "dual_engine_manifest_verified": true
+  },
+  "gui_review": {
+    "passed": true,
+    "warning_colour": true,
+    "progress_100": true,
+    "queue_persistence": true
+  },
+  "teletext_routing_both_platforms": {
+    "tested_command_selection": true,
+    "ff5_timestamp_mux_offset": true,
+    "native_Windows_execution": false
+  }
+}

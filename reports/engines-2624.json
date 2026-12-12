@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "engine": "5",
+      "actual_worker": true,
+      "two_passes": true,
+      "identical_engine_for_passes": true,
+      "delogo_and_lanczos": true,
+      "frames": 50,
+      "audio": true
+    },
+    {
+      "engine": "8",
+      "actual_worker": true,
+      "two_passes": true,
+      "identical_engine_for_passes": true,
+      "delogo_and_lanczos": true,
+      "frames": 50,
+      "audio": true
+    }
+  ],
+  "physical_GPU_tested": false
+}

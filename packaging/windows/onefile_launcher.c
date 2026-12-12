@@ -42,12 +42,12 @@ static void pump(void) {
     MSG message;while(PeekMessageW(&message,NULL,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
 }
 static void show_preparing(void) {
-    preparation_window=CreateWindowExW(WS_EX_TOPMOST,L"STATIC",L"Konwerter Wideo GPU 2.6.23\n\nPrzygotowanie pierwszego uruchomienia...\nProgram sam rozpakowuje wszystkie skladniki.",
+    preparation_window=CreateWindowExW(WS_EX_TOPMOST,L"STATIC",L"Konwerter Wideo GPU 2.6.24\n\nPrzygotowanie pierwszego uruchomienia...\nProgram sam rozpakowuje wszystkie skladniki.",
         WS_OVERLAPPED|WS_CAPTION|WS_VISIBLE|SS_CENTER, CW_USEDEFAULT,CW_USEDEFAULT,520,160,NULL,NULL,GetModuleHandleW(NULL),NULL);
     if(preparation_window){ShowWindow(preparation_window,SW_SHOW);UpdateWindow(preparation_window);pump();}
 }
 static void diagnostic(const wchar_t *stage,DWORD error,const wchar_t *path) {
-    wchar_t text[4096]=L"Konwerter Wideo 2.6.23 GPU 2PASS\r\n\r\n",number[32],system[1024]=L"";
+    wchar_t text[4096]=L"Konwerter Wideo 2.6.24 GPU 2PASS\r\n\r\n",number[32],system[1024]=L"";
     wsprintfW(number,L"%lu",error);
     FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM|FORMAT_MESSAGE_IGNORE_INSERTS,NULL,error,0,system,COUNT(system),NULL);
     add_text(text,COUNT(text),stage);add_text(text,COUNT(text),L"\r\nWin32: ");add_text(text,COUNT(text),number);
@@ -59,7 +59,7 @@ static void diagnostic(const wchar_t *stage,DWORD error,const wchar_t *path) {
         add_text(text,COUNT(text),L"\r\n\r\nDziennik: ");add_text(text,COUNT(text),log_path);
     }
     if(preparation_window){DestroyWindow(preparation_window);preparation_window=NULL;}
-    MessageBoxW(NULL,text,L"Konwerter Wideo - blad uruchamiania 2.6.23",MB_ICONERROR);
+    MessageBoxW(NULL,text,L"Konwerter Wideo - blad uruchamiania 2.6.24",MB_ICONERROR);
 }
 static BOOL safe_name(wchar_t *name) {
     if(!name[0]||name[0]==L'/'||name[0]==L'\\')return FALSE;

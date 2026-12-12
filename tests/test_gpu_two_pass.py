@@ -61,7 +61,9 @@ class TwoPass(unittest.TestCase):
         self.check_picture_and_audio_pipeline(False)
     def test_continuous_decode_preserves_time_dependent_filter_and_every_picture(self):
         self.check_picture_and_audio_pipeline(True)
-    def check_picture_and_audio_pipeline(self,continuous):
+    def test_delogo_lanczos_enable_preserves_all_frames_across_parts(self):
+        self.check_picture_and_audio_pipeline(True,"delogo=x=10:y=10:w=20:h=20:enable='between(t,5,16)',scale=80:48:flags=lanczos")
+    def check_picture_and_audio_pipeline(self,continuous,effect=None):
         with tempfile.TemporaryDirectory(prefix='GPU dwa przebiegi ą ') as d:
             w=Path(d);source=w/'oryginał.mkv';output=w/'wynik.mp4'
             subprocess.run([str(FF),'-v','error','-y','-f','lavfi','-i','testsrc2=s=160x96:r=25',
@@ -73,7 +75,7 @@ class TwoPass(unittest.TestCase):
             plan=m.resolve_media_plan(str(FP),source,{k:getattr(m,k) for k in m.SETTINGS_KEYS})
             b=self.backend('nvenc');b.update(depth=8,input_options=[],filter_override=None if continuous else 'scale=160:96',hardware_frames=False)
             base=[str(FF),'-v','error','-y','-i',str(source),'-map','0:v:0']
-            effect="eq=brightness='0.02*sin(t)':eval=frame"
+            effect=effect or "eq=brightness='0.02*sin(t)':eval=frame"
             if continuous:base+=['-vf',effect]
             events=[];m._emit_callback=events.append
             # Lossless software substitution proves the source-picture selection
@@ -88,7 +90,8 @@ class TwoPass(unittest.TestCase):
                 command=[str(FF),'-v','error','-i',str(path),'-map','0:v:0']
                 if filters:command+=['-vf',filters]
                 return subprocess.check_output(command+['-f','rawvideo','-pix_fmt','yuv420p','-'])
-            self.assertEqual(hashlib.sha256(decoded(source,effect if continuous else '')).hexdigest(),hashlib.sha256(decoded(output)).hexdigest())
+            reference_filter=(effect+',format=nv12') if continuous else ''
+            self.assertEqual(hashlib.sha256(decoded(source,reference_filter)).hexdigest(),hashlib.sha256(decoded(output)).hexdigest())
             self.assertEqual(original_hash,hashlib.sha256(source.read_bytes()).hexdigest())
             m.verify_media_output(str(FP),output,plan)
             stats=json.loads((w/'gpu-two-pass.json').read_text());self.assertEqual(len(stats['parts']),3)
